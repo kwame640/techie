@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { randomInt, timingSafeEqual } from 'crypto';
+import { randomInt } from 'crypto';
 import { getOtp, saveOtp, updateOtp, deleteOtp } from './models/otpModel.js';
 import { sendOtpEmail } from './services/emailService.js';
 import { registerBusiness } from './controllers/businessController.js';
@@ -17,11 +17,11 @@ import {
   initiateOrderPayment,
   verifyOrderPayment,
   recheckOrderPayment,
-  handleMoMoCallback,
+  handleBachsWebhook,
   reconcilePendingPayments,
   listAllOrders,
 } from './controllers/orderController.js';
-import { isMoMoConfigured, getMoMoConfig, diagnoseMoMoCredentials } from './services/momoService.js';
+import { isBachsConfigured, getBachsConfig } from './services/bachsService.js';
 import { orderStoreInfo } from './models/orderModel.js';
 import { authenticateAdmin } from './middleware/auth.js';
 import { authenticateVendor, requireVendorOwnership } from './middleware/vendorAuth.js';
@@ -46,6 +46,15 @@ const PORT = process.env.PORT || 3001;
 
 // Middleware
 app.use(cors());
+
+// ---------------------------------------------------------------------------
+// Bachs webhooks
+// Bachs signs the exact bytes it sends, so this route reads the raw body
+// before express.json() consumes the stream. The handler verifies the
+// HMAC signature and then re-queries Bachs before fulfilling an order.
+// ---------------------------------------------------------------------------
+app.post('/api/payments/bachs/webhook', express.raw({ type: '*/*' }), handleBachsWebhook);
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -444,11 +453,11 @@ app.post('/api/otp/verify', async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Orders & MTN MoMo payments
+// Orders & Bachs payments
 // Prices and stock are resolved from the server-side catalogue; amounts sent
-// by the browser are never trusted. Customers approve a PIN prompt on their
-// phone and the server verifies every payment with MTN's status API before
-// marking an order paid and decrementing stock.
+// by the browser are never trusted. Customers pay on Bachs' hosted checkout
+// page; the server only marks an order paid after a signed webhook or a fresh
+// checkout-session lookup confirms the payment, and stock is reserved once.
 // ---------------------------------------------------------------------------
 app.post('/api/orders/quote', quoteOrder);
 app.post('/api/orders', createOrder);
@@ -458,29 +467,6 @@ app.post('/api/orders/:id/pay', initiateOrderPayment);
 app.post('/api/orders/:id/payment/verify', verifyOrderPayment);
 
 app.get('/api/payments/settings', getPaymentSettings);
-app.post('/api/payments/momo/callback', handleMoMoCallback);
-
-// Protected credential diagnostic. Disabled unless MOMO_DIAGNOSE_KEY is set.
-// Returns masked configuration plus MTN's raw token response; never secrets.
-app.get('/api/payments/momo/diagnose', async (req, res) => {
-  const expected = String(process.env.MOMO_DIAGNOSE_KEY || '').trim();
-  if (!expected) {
-    return res.status(404).json({ success: false, error: 'Not found' });
-  }
-  const supplied = String(req.query.key || '');
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
-    return res.status(401).json({ success: false, error: 'Invalid diagnostic key.' });
-  }
-  try {
-    const diagnostics = await diagnoseMoMoCredentials();
-    return res.json({ success: true, diagnostics });
-  } catch (error) {
-    console.error('[momo] diagnose failed', error);
-    return res.status(500).json({ success: false, error: 'Diagnostic failed.' });
-  }
-});
 
 app.get('/api/admin/orders', authenticateAdmin, listAllOrders);
 app.post('/api/admin/orders/:id/payment/verify', authenticateAdmin, recheckOrderPayment);
@@ -488,19 +474,19 @@ app.get('/api/admin/payment-settings', authenticateAdmin, getAdminPaymentSetting
 
 // Health check
 app.get('/api/health', (req, res) => {
-  const config = getMoMoConfig();
+  const config = getBachsConfig();
   const storage = orderStoreInfo();
   res.json({
     status: 'ok',
     message: 'Server is running',
     payments: {
-      method: 'mtn_momo',
-      configured: isMoMoConfigured(),
+      method: 'bachs',
+      configured: config.configured,
       mode: config.mode,
-      targetEnvironment: config.targetEnvironment,
       currency: config.currency,
-      callbackConfigured: config.callbackConfigured,
-      missing: config.configured ? [] : config.missing,
+      paymentMethods: config.paymentMethodTypes,
+      webhookConfigured: config.webhookConfigured,
+      missing: config.missing,
     },
     storage: {
       mode: storage.mode,
@@ -545,13 +531,16 @@ const isDirectEntry = process.argv[1] && (process.argv[1] === fileURLToPath(impo
 if (isDirectEntry) {
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
-    if (isMoMoConfigured()) {
-      console.log(`MTN MoMo payments: configured (${getMoMoConfig().mode} mode, ${getMoMoConfig().targetEnvironment})`);
+    const payments = getBachsConfig();
+    if (payments.configured) {
+      console.log(`Bachs payments: configured (${payments.mode} mode, ${payments.currency})`);
     } else {
-      console.warn(`MTN MoMo payments: NOT configured (missing ${getMoMoConfig().missing.join(', ')})`);
+      console.warn(`Bachs payments: NOT configured (missing ${payments.missing.join(', ')})`);
     }
-    if (!getMoMoConfig().callbackConfigured) {
-      console.warn('MTN MoMo callback: NOT configured (set a public HTTPS PUBLIC_SERVER_URL)');
+    if (!payments.webhookConfigured) {
+      console.warn('Bachs webhook: NOT configured (set BACHS_WEBHOOK_SECRET)');
+    } else {
+      console.log(`Bachs webhook: ${payments.webhookUrl || 'URL not configured'}`);
     }
     const storage = orderStoreInfo();
     if (storage.durable) {
@@ -561,7 +550,7 @@ if (isDirectEntry) {
     }
   });
 
-  // Safety net for missed callbacks: re-check live payments with MTN.
+  // Safety net for missed webhooks: re-check live Bachs checkouts.
   // Timers do not run under Vercel serverless, so this only starts for the
   // standalone server. Serverless deployments still verify on page poll and
   // whenever an admin re-checks an order.

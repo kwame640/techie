@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
   Clock,
+  CreditCard,
   Loader2,
   MapPin,
   Package,
@@ -12,7 +13,6 @@ import {
   RefreshCw,
   ShieldCheck,
   ShoppingBag,
-  Smartphone,
   Store,
   Truck,
 } from 'lucide-react';
@@ -27,11 +27,11 @@ const MAX_POLLS = 60;
 
 function paymentMethodName(method: string | null | undefined) {
   const value = String(method || '').toLowerCase();
-  if (!value) return 'MTN Mobile Money';
-  if (value.includes('mtn') || value.includes('momo') || value.includes('mobile_money') || value.includes('mobilemoney')) {
-    return 'MTN Mobile Money';
+  if (!value || value === 'bachs') return 'Bachs secure checkout';
+  if (value.includes('momo') || value.includes('mobile_money') || value.includes('mobilemoney')) {
+    return 'Mobile money';
   }
-  if (value === 'card') return 'Card';
+  if (value.includes('card')) return 'Card';
   if (value.includes('bank')) return 'Bank transfer';
   if (value === 'ussd') return 'USSD';
   return value.replace(/[_-]+/g, ' ');
@@ -42,7 +42,7 @@ function statusMeta(order: OrderView, linkExpired: boolean) {
     return {
       tone: 'paid' as const,
       title: 'Payment confirmed',
-      message: 'MTN MoMo confirmed your payment. The seller is preparing your order.',
+      message: 'Bachs confirmed your payment. The seller is preparing your order.',
       Icon: CheckCircle2,
     };
   }
@@ -60,17 +60,17 @@ function statusMeta(order: OrderView, linkExpired: boolean) {
     return linkExpired
       ? {
           tone: 'pending' as const,
-          title: 'Payment request expired',
+          title: 'Secure checkout expired',
           message:
-            'The MTN MoMo request timed out. If you were not charged, you can send a new request below.',
+            'Your Bachs checkout timed out. If you were not charged, you can start a new payment below.',
           Icon: Clock,
         }
       : {
           tone: 'processing' as const,
-          title: 'Approve the payment on your phone',
+          title: 'Complete payment on Bachs',
           message:
-            'Check your phone for the MTN MoMo prompt and enter your PIN. This page updates automatically once it is confirmed.',
-          Icon: Smartphone,
+            'Finish your payment on Bachs’ secure page. This page updates automatically once the payment is confirmed.',
+          Icon: CreditCard,
         };
   }
   if (order.paymentStatus === 'failed') {
@@ -86,16 +86,22 @@ function statusMeta(order: OrderView, linkExpired: boolean) {
   return {
     tone: 'pending' as const,
     title: 'Complete your payment',
-    message:
-      'Pay with MTN Mobile Money. A request is sent to your phone and you approve it with your MoMo PIN.',
-    Icon: Smartphone,
+    message: 'Continue to the secure Bachs checkout to pay with mobile money or card.',
+    Icon: CreditCard,
   };
 }
 
 export const OrderConfirmation = () => {
   const { orderId } = useParams<{ orderId: string }>();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const routeState = (location.state as { payError?: string } | null) || null;
+
+  // Bachs appends ?checkout_id=... to success_url; cancel_url uses
+  // ?payment=cancelled. Neither is proof of payment — they only tell us to
+  // ask the server to re-check the checkout session with Bachs.
+  const returnedCheckoutId = searchParams.get('checkout_id') || '';
+  const cancelNotice = searchParams.get('payment') === 'cancelled';
 
   const [order, setOrder] = useState<OrderView | null>(null);
   const [settings, setSettings] = useState<PaymentSettings | null>(null);
@@ -109,6 +115,7 @@ export const OrderConfirmation = () => {
   const [actionError, setActionError] = useState<string | null>(routeState?.payError || null);
 
   const pollTimerRef = useRef<number | null>(null);
+  const returnCheckRef = useRef(false);
 
   const loadOrder = useCallback(async () => {
     if (!orderId) throw new Error('Missing order id.');
@@ -127,6 +134,7 @@ export const OrderConfirmation = () => {
 
   useEffect(() => {
     let cancelled = false;
+    returnCheckRef.current = false;
     setState('loading');
     setError(null);
 
@@ -162,8 +170,8 @@ export const OrderConfirmation = () => {
     order?.paymentStatus === 'processing' && linkExpiresAt && now > linkExpiresAt
   );
 
-  // While the prompt is outstanding, ask the server to re-check with MTN.
-  // The browser never decides that a payment succeeded.
+  // While a hosted checkout is outstanding, ask the server to re-check with
+  // Bachs. The browser never decides that a payment succeeded.
   useEffect(() => {
     if (!order || order.paymentStatus !== 'processing') return;
     if (pollCount >= MAX_POLLS) return;
@@ -206,6 +214,17 @@ export const OrderConfirmation = () => {
     }
   };
 
+  // When Bachs redirects back, immediately ask the server to re-check the
+  // checkout session instead of waiting for the first poll.
+  useEffect(() => {
+    if (returnCheckRef.current) return;
+    if (!order || order.paymentStatus !== 'processing') return;
+    if (!returnedCheckoutId && !cancelNotice) return;
+    returnCheckRef.current = true;
+    verifyNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order, returnedCheckoutId, cancelNotice]);
+
   const startPayment = async () => {
     if (!order) return;
     setActionError(null);
@@ -214,26 +233,33 @@ export const OrderConfirmation = () => {
     try {
       const result = await apiRequest<{
         order: OrderView;
-        paymentPhone?: string;
+        checkoutUrl?: string;
         message?: string;
       }>(`/api/orders/${encodeURIComponent(order.id)}/pay`, { method: 'POST' });
       setOrder(result.order);
       setPollCount(0);
       setNow(Date.now());
 
+      const checkoutUrl = result.checkoutUrl || result.order?.checkoutUrl;
+      if (checkoutUrl) {
+        // Hand the customer to Bachs' hosted checkout. Payment is only ever
+        // confirmed by the server after a verified webhook or status lookup.
+        window.location.assign(checkoutUrl);
+        return;
+      }
+
       setStarting(false);
       setStatusMessage(
-        result.message ||
-          `Payment request sent to ${result.order.paymentPhone || order.customer.phone}. Approve the MTN MoMo prompt on your phone.`
+        result.message || 'Your secure checkout is open. Continue there to complete payment.'
       );
     } catch (payError) {
       setStarting(false);
       setActionError(
         payError instanceof ApiError
           ? payError.message
-          : 'We could not send the MTN MoMo request. Please try again.'
+          : 'We could not open the secure Bachs checkout. Please try again.'
       );
-      // Reflect whatever the server now knows (e.g. attention or a request
+      // Reflect whatever the server now knows (e.g. attention or a checkout
       // that was just created) instead of leaving a stale order on screen.
       loadOrder().catch(() => {});
     }
@@ -284,7 +310,7 @@ export const OrderConfirmation = () => {
 
   const badge = {
     paid: { label: 'Paid', className: 'bg-green-100 text-green-700' },
-    processing: { label: 'Awaiting MoMo approval', className: 'bg-blue-100 text-blue-700' },
+    processing: { label: 'Checkout open', className: 'bg-blue-100 text-blue-700' },
     failed: { label: 'Not confirmed', className: 'bg-red-100 text-red-700' },
     attention: { label: 'Needs attention', className: 'bg-red-100 text-red-700' },
     pending: { label: 'Awaiting payment', className: 'bg-amber-100 text-amber-700' },
@@ -384,14 +410,14 @@ export const OrderConfirmation = () => {
             {(canPay || order.paymentStatus === 'processing' || order.paymentStatus === 'attention') && (
               <div className="mt-5 rounded-2xl border border-[#eee5df] bg-[#fcfaf9] p-4 sm:p-5">
                 <h3 className="text-sm font-bold flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-[#6f3d27]" /> MTN Mobile Money
+                  <CreditCard className="w-4 h-4 text-[#6f3d27]" /> Bachs secure checkout
                 </h3>
 
                 {!paymentsEnabled && (
                   <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800 flex gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
-                      Mobile money payments are not configured on the NKAY server. Contact NKAY with order{' '}
+                      Card and mobile money payments are not configured on the NKAY server. Contact NKAY with order{' '}
                       {order.orderNumber}.
                     </span>
                   </div>
@@ -401,17 +427,17 @@ export const OrderConfirmation = () => {
                   <div className="mt-3 space-y-3">
                     <div className="rounded-xl border border-blue-200 bg-white p-4">
                       <p className="text-sm text-[#5f5148]">
-                        A request for <span className="font-semibold">{formatGhs(order.total)}</span> was sent to{' '}
-                        <span className="font-semibold">{order.paymentPhone || order.customer.phone}</span>. Approve it
-                        with your MoMo PIN and this page will confirm automatically.
+                        A secure checkout for <span className="font-semibold">{formatGhs(order.total)}</span> is
+                        open. Complete payment with mobile money or card on Bachs and this page will confirm
+                        automatically.
                       </p>
                       <p className="text-xs text-[#927f74] mt-2">
-                        Enter your PIN only on your phone or in the MTN MoMo app. NKAY never asks for it.
+                        Enter your payment PIN or card details only on Bachs’ page. NKAY never asks for them.
                       </p>
                       {order.paymentLinkExpiresAt && (
                         <p className="text-xs text-[#927f74] mt-2 flex items-center gap-1.5">
                           <Clock className="w-3.5 h-3.5" />
-                          Request expires{' '}
+                          Checkout expires{' '}
                           {new Date(order.paymentLinkExpiresAt).toLocaleTimeString('en-GH', {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -420,6 +446,15 @@ export const OrderConfirmation = () => {
                         </p>
                       )}
                     </div>
+
+                    {order.checkoutUrl && (
+                      <a
+                        href={order.checkoutUrl}
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#6f3d27] px-4 py-3 text-sm font-semibold text-white hover:bg-[#5d3524] transition"
+                      >
+                        <CreditCard className="w-4 h-4" /> Continue to secure checkout
+                      </a>
+                    )}
 
                     <button
                       type="button"
@@ -435,7 +470,14 @@ export const OrderConfirmation = () => {
 
                 {paymentsEnabled && canPay && (
                   <div className="mt-3">
-                    {order.paymentStatus === 'failed' && order.failureReason && (
+                    {cancelNotice && (
+                      <p className="mb-3 rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-800">
+                        You closed the secure checkout. You have not been charged — you can start a new payment
+                        below.
+                      </p>
+                    )}
+
+                    {order.paymentStatus === 'failed' && order.failureReason && !cancelNotice && (
                       <p className="mb-3 rounded-lg bg-red-50 border border-red-200 p-2.5 text-xs text-red-700">
                         {order.failureReason}
                       </p>
@@ -443,8 +485,7 @@ export const OrderConfirmation = () => {
 
                     {linkExpired && (
                       <p className="mb-3 rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-800">
-                        The MTN MoMo payment request expired. If you were not charged, you can send a new request
-                        below.
+                        The secure checkout expired. If you were not charged, you can start a new payment below.
                       </p>
                     )}
 
@@ -456,17 +497,16 @@ export const OrderConfirmation = () => {
                     >
                       {starting ? (
                         <>
-                          <Loader2 className="w-4 h-4 animate-spin" /> Sending MoMo request…
+                          <Loader2 className="w-4 h-4 animate-spin" /> Opening secure checkout…
                         </>
                       ) : (
                         <>
-                          <Smartphone className="w-4 h-4" /> Pay {formatGhs(order.total)} with MTN MoMo
+                          <CreditCard className="w-4 h-4" /> Pay {formatGhs(order.total)} with Bachs
                         </>
                       )}
                     </button>
                     <p className="mt-2 text-center text-[11px] text-[#9a887d]">
-                      We send a payment request to your MTN number. Approve it on your phone — no card or bank
-                      details are needed.
+                      You’ll be redirected to Bachs to pay with mobile money or card.
                     </p>
                   </div>
                 )}
@@ -477,7 +517,7 @@ export const OrderConfirmation = () => {
                     <p className="mt-1">{order.failureReason}</p>
                     {order.amountPaid != null && (
                       <p className="mt-1 text-xs">
-                        Amount MTN confirmed:{' '}
+                        Amount Bachs confirmed:{' '}
                         <span className="font-semibold">{formatGhs(order.amountPaid)}</span>
                       </p>
                     )}
@@ -547,12 +587,15 @@ export const OrderConfirmation = () => {
               <h2 className="text-sm font-bold">Payment</h2>
               <div className="mt-2 space-y-1.5 text-sm text-[#806e64]">
                 <p className="flex items-center gap-2">
-                  <Smartphone className="w-4 h-4" />
-                  {order.paymentMethod ? paymentMethodName(order.paymentMethod) : 'MTN Mobile Money'}
+                  <CreditCard className="w-4 h-4" />
+                  {order.paymentMethod ? paymentMethodName(order.paymentMethod) : 'Bachs secure checkout'}
                 </p>
                 <p className="text-xs break-all">Reference: {reference}</p>
+                {order.paymentCheckoutId && (
+                  <p className="text-xs break-all">Bachs checkout: {order.paymentCheckoutId}</p>
+                )}
                 {order.paymentTransactionId && (
-                  <p className="text-xs break-all">MTN transaction ID: {order.paymentTransactionId}</p>
+                  <p className="text-xs break-all">Bachs payment ID: {order.paymentTransactionId}</p>
                 )}
                 {order.amountPaid != null && order.paymentStatus !== 'failed' && (
                   <p className="text-xs">
@@ -569,14 +612,14 @@ export const OrderConfirmation = () => {
               {order.paymentStatus === 'paid' && (
                 <p className="mt-3 rounded-lg bg-[#f5faf5] p-2.5 text-[11px] text-[#45704c] flex gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  Payment verified with MTN Mobile Money. Keep your order number for support.
+                  Payment verified with Bachs. Keep your order number for support.
                 </p>
               )}
 
               {order.paymentStatus === 'processing' && (
                 <p className="mt-3 rounded-lg bg-blue-50 p-2.5 text-[11px] text-blue-800 flex gap-1.5">
                   <Clock className="w-3.5 h-3.5 shrink-0" />
-                  This order is confirmed automatically once MTN verifies your payment.
+                  This order is confirmed automatically once Bachs verifies your payment.
                 </p>
               )}
 

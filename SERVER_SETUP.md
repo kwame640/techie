@@ -190,41 +190,46 @@ For production deployment:
 5. Use HTTPS for all communications
 6. Set up monitoring and alerts
 
-## Checkout & MTN MoMo Payments
+## Checkout & Bachs Payments
 
 The storefront checkout (`/customer/checkout`) creates the order on the server.
 The server never trusts prices sent by the browser: it prices every item from
 `server/data/catalogue.json`.
 
-NKAY collects payments through the **MTN Mobile Money (MoMo) Collections API**.
-Checkout accepts **MTN wallets only** — there is no card or bank option. There is
-no hosted page or redirect: MTN sends a PIN prompt straight to the customer's
-phone. The flow is:
+NKAY collects payments through **Bachs hosted checkout**. Customers pay with
+mobile money or card on Bachs' page. The flow is:
 
 1. Customer fills in delivery details and places the order. The order is created
    with `paymentStatus: "pending"`.
-2. The server generates a UUID `X-Reference-Id`, stores it on the order **before**
-   charging, and calls
-   `POST /collection/v1_0/requesttopay` with the exact order total and the
-   customer's MoMo number. The order moves to `paymentStatus: "processing"`.
-3. The customer approves the prompt with their MoMo PIN on their phone. The
-   browser cannot see the result.
-4. MTN optionally calls `/api/payments/momo/callback`. MTN callbacks are **not
-   signed**, so the payload is treated as a hint only: the server ignores its
-   contents and **queries the status API**.
-5. Only a status lookup whose `referenceId`, `externalId` (our reference),
-   currency and exact amount all match the order marks the order paid.
-6. On a verified payment the order becomes `paid` / `confirmed` and stock is
+2. When the customer continues to payment, the server generates a fresh unique
+   `reference`, stores it on the order, and calls
+   `POST /v1/checkout-sessions` with the exact order total as a decimal string
+   (`"2500.00"` — Bachs never uses minor units). The response contains
+   `checkout_id` and `checkout_url`. The order moves to
+   `paymentStatus: "processing"`.
+3. The browser is redirected to `checkout_url`. NKAY never sees the customer's
+   mobile money PIN or card details.
+4. Bachs redirects back to `${PUBLIC_APP_URL}/order/:id?checkout_id=...` after
+   payment, or `?payment=cancelled` on cancel. The redirect is only a hint — it
+   never marks the order paid.
+5. Bachs sends a signed webhook (`checkout.completed`, `collection.succeeded`,
+   `collection.failed`, `collection.underpaid`, ...). NKAY verifies the HMAC
+   signature, then re-fetches `GET /v1/checkout-sessions/{id}` for the
+   authoritative status, amount and currency.
+6. Only a checkout session that Bachs reports as paid, whose checkout id and
+   reference belong to the order, and whose amount and currency match the order
+   exactly, marks the order paid.
+7. On a verified payment the order becomes `paid` / `confirmed` and stock is
    decremented exactly once, inside one Firestore transaction.
-7. If no callback arrives, the order page polls the server every 5 seconds and a
-   background reconciler re-checks live payments every minute.
-8. If MTN confirms money but the order cannot be fulfilled automatically (stock
-   sold out, amount mismatch, unexpected currency), the order moves to
-   `paymentStatus: "attention"` instead. The customer is told not to pay again
-   and an admin arranges a refund.
+8. If no webhook arrives, the order page polls the server every 5 seconds and a
+   background reconciler re-checks live checkouts every minute.
+9. If Bachs confirms money but the order cannot be fulfilled automatically
+   (stock sold out, amount mismatch, unexpected currency), the order moves to
+   `paymentStatus: "attention"`. The customer is told not to pay again and an
+   admin arranges a refund.
 
 The browser can never mark an order paid. It can only ask the server to
-re-check, and the server decides from MTN's status response.
+re-check, and the server decides from Bachs' checkout-session response.
 
 ### 1. Regenerate the product catalogue
 
@@ -237,109 +242,26 @@ npm run sync:catalogue
 Run this whenever products or prices change in `src/data/marketplaceData.ts` or
 `src/data/products.ts`.
 
-### 2. Get MTN MoMo credentials
+### 2. Get Bachs credentials
 
-**Sandbox**
+1. Create a Bachs account and open the dashboard.
+2. Copy an API key from **Developers → API keys**. Sandbox keys start with
+   `sk_sandbox_`; live keys start with `sk_live_`.
+3. Add a webhook endpoint pointing at
+   `${PUBLIC_SERVER_URL}/api/payments/bachs/webhook` and subscribe to
+   `checkout.completed`, `collection.succeeded`, `collection.failed` and
+   `collection.underpaid` (and `checkout.expired` if it is offered).
+4. Copy the webhook signing secret — this is `BACHS_WEBHOOK_SECRET`.
 
-1. Create a developer account at <https://momodeveloper.mtn.com>.
-2. Subscribe to the **Collections** product. Copy the **primary subscription
-   key** — this is `MOMO_SUBSCRIPTION_KEY`.
-3. Create an API user for your app:
+Sandbox uses `https://sandbox-api.bachs.io`; live uses
+`https://api.bachs.io`. The mode is inferred from the key prefix, or set
+`BACHS_ENV` explicitly. Checkout stays disabled until **both** the API key and
+the webhook secret are present.
 
-   ```bash
-   # 1. Pick a UUID and use it as X-Reference-Id (it becomes the API user id)
-   curl -X POST https://sandbox.momodeveloper.mtn.com/v1_0/apiuser \
-     -H "X-Reference-Id: <uuid>" \
-     -H "Ocp-Apim-Subscription-Key: <subscription-key>" \
-     -H "Content-Type: application/json" \
-     -d '{"providerCallbackHost":"your-callback-host.example"}'
-
-   # 2. Create the API key for that user (returns apiKey)
-   curl -X POST https://sandbox.momodeveloper.mtn.com/v1_0/apiuser/<uuid>/apikey \
-     -H "Ocp-Apim-Subscription-Key: <subscription-key>"
-
-   # 3. Confirm you can mint an access token
-   curl -X POST https://sandbox.momodeveloper.mtn.com/collection/token \
-     -H "Authorization: Basic $(printf '%s:%s' '<uuid>' '<apiKey>' | base64)" \
-     -H "Ocp-Apim-Subscription-Key: <subscription-key>" \
-     -H "X-Target-Environment: sandbox"
-   ```
-
-   Set `MOMO_USER_ID` to the UUID and `MOMO_API_KEY` to the returned API key.
-   Sandbox settles in **EUR** and uses `X-Target-Environment: sandbox`.
-
-**Production (Ghana)**
-
-1. In the MTN developer portal, request **go-live** for the Collections product
-   and complete NKAY's business/KYC verification and partner agreement. MTN Ghana
-   commercial contact: <mmcommercial.GH@mtn.com>. Approval typically takes 2–4
-   weeks.
-2. After approval, MTN's Partner Portal issues a **User ID** and a **Credential
-   Token** (the new platform replaces the old sandbox-style API user/API key),
-   plus the production **Collections subscription key**.
-3. Set:
-
-   ```env
-   MOMO_ENV=live
-   MOMO_TARGET_ENVIRONMENT=mtnghana
-   MOMO_CURRENCY=GHS
-   MOMO_SUBSCRIPTION_KEY=<production Collections primary key>
-   MOMO_USER_ID=<Partner Portal User ID>
-   MOMO_API_KEY=<Partner Portal Credential Token>
-   ```
-
-   `MOMO_CREDENTIAL_TOKEN` is accepted as an alias for `MOMO_API_KEY`.
-4. The default live host is `https://momoapi.momo.africa`. Some accounts still
-   use the older `https://proxy.momoapi.mtn.com` host — if MTN tells you to use
-   it, set `MOMO_BASE_URL` accordingly.
-5. Register your callback host with MTN. The callback URL is
-   `${PUBLIC_SERVER_URL}/api/payments/momo/callback`.
-
-MTN callback hosts are domain-based; Vercel's dynamic egress IPs are not a
-problem for MTN as they are for IP-allowlisted gateways.
-
-**Why production is required on Vercel:** MTN's **sandbox** firewall rejects
-authenticated API traffic from many cloud/server IP ranges (Vercel, Render, AWS,
-etc.) with an HTTP 200 HTML page titled *"Request Rejected"* and a support ID.
-The same request works from a local/home connection. The request never reaches
-the API, so it is not a credential or code error. MTN's live environment does not
-have this restriction. Use production credentials for the deployed checkout.
-
-### Credentials troubleshooting
-
-Run the diagnostic locally with the same values you put in Vercel:
-
-```powershell
-$env:MOMO_SUBSCRIPTION_KEY="..."
-$env:MOMO_USER_ID="..."
-$env:MOMO_API_KEY="..."
-$env:MOMO_ENV="sandbox"
-npm run momo:diagnose
-```
-
-It prints the resolved mode/host/currency (secrets masked) and the raw MTN
-response for `POST /collection/token`. Common results:
-
-| MTN status | Meaning |
-|---|---|
-| `401` | `MOMO_USER_ID` / `MOMO_API_KEY` wrong, or the API user was created in the other environment |
-| `403` | `MOMO_SUBSCRIPTION_KEY` is not the primary key of the **Collections** product |
-| `404` | Wrong host/path — token is `/collection/token`, API-user setup is `/v1_0/apiuser` (no `/collection`) |
-| `400` | Credential values contain quotes, spaces or newlines |
-
-The most common mistake is mixing environments: sandbox credentials with
-`MOMO_ENV=live` (or the default when `MOMO_ENV` is omitted), or the opposite.
-Sandbox credentials **cannot** create a token on the production host, and live
-credentials cannot create one on `sandbox.momodeveloper.mtn.com`.
-
-To check a full prompt, add `MOMO_TEST_MSISDN=233XXXXXXXXX` (and optionally
-`MOMO_TEST_AMOUNT=1.00`). This sends a real RequestToPay; only do it with
-sandbox credentials unless you intend to charge.
-
-The deployed server also exposes a protected diagnostic at
-`GET /api/payments/momo/diagnose?key=<MOMO_DIAGNOSE_KEY>`. It returns the resolved
-mode/host/currency, masked credential lengths and MTN's token status. The route
-is disabled (404) unless `MOMO_DIAGNOSE_KEY` is set.
+The bots and the checkout page never see the API key or webhook secret. Bachs
+webhooks are verified with `X-Bachs-Signature-V2` (or the legacy
+`X-Bachs-Signature` + `X-Bachs-Timestamp` pair) over `"{timestamp}.{raw body}"`,
+and the raw body is captured before JSON parsing.
 
 ### 3. Environment variables
 
@@ -347,45 +269,45 @@ Copy `.env.example` to `.env` and fill in:
 
 ```env
 # Required for checkout to accept payments
-MOMO_SUBSCRIPTION_KEY=your-subscription-key
-MOMO_USER_ID=your-api-user-uuid
-MOMO_API_KEY=your-api-key
+BACHS_API_KEY=sk_live_...
+BACHS_WEBHOOK_SECRET=whsec_...
 
 # "sandbox" for testing, "live" for real money
-MOMO_ENV=live
+BACHS_ENV=live
 
 # Optional overrides (defaults shown)
-MOMO_TARGET_ENVIRONMENT=mtnghana
-MOMO_CURRENCY=GHS
-MOMO_BASE_URL=
-MOMO_TIMEOUT_MS=20000
-MOMO_PROMPT_MINUTES=10
+BACHS_CURRENCY=GHS
+BACHS_PAYMENT_METHOD_TYPES=MOMO_GHS
+BACHS_BASE_URL=
+BACHS_TIMEOUT_MS=20000
+BACHS_CHECKOUT_EXPIRES_MINUTES=60
+BACHS_WEBHOOK_TOLERANCE_SECONDS=300
 
 # Public URL of the storefront, e.g. https://nkay.example
 PUBLIC_APP_URL=https://nkay.example
 
 # Public HTTPS base URL of this server, e.g. https://api.nkay.example
-# The callback becomes ${PUBLIC_SERVER_URL}/api/payments/momo/callback
+# The webhook becomes ${PUBLIC_SERVER_URL}/api/payments/bachs/webhook
 # Falls back to PUBLIC_APP_URL when omitted.
 PUBLIC_SERVER_URL=https://api.nkay.example
 
-# Optional: full callback override
-MOMO_CALLBACK_URL=
+# Optional: full webhook override
+BACHS_WEBHOOK_URL=
 ```
 
 Secrets are read only on the server and are never sent to the browser. Checkout is
-disabled until `MOMO_SUBSCRIPTION_KEY`, `MOMO_USER_ID` and `MOMO_API_KEY` exist.
-`/api/health` reports:
+disabled until `BACHS_API_KEY` and `BACHS_WEBHOOK_SECRET` exist. `/api/health`
+reports:
 
 ```json
 {
   "payments": {
-    "method": "mtn_momo",
+    "method": "bachs",
     "configured": true,
     "mode": "live",
-    "targetEnvironment": "mtnghana",
     "currency": "GHS",
-    "callbackConfigured": true,
+    "paymentMethods": ["MOMO_GHS"],
+    "webhookConfigured": true,
     "missing": []
   }
 }
@@ -400,24 +322,25 @@ Open **Admin → Orders & payments**. The filters are **Needs attention**,
 **In progress**, **Awaiting payment**, **Paid**, **Not confirmed** and
 **All orders**.
 
-The top card shows whether MTN MoMo is configured, whether sandbox or live
-credentials are in use, the target environment and currency, the callback URL and
-its host, which credentials are set, the API base URL and the prompt window.
-Configuration is environment-based, so there is nothing to edit in the dashboard.
+The top card shows whether Bachs is configured, whether sandbox or live
+credentials are in use, the currency and payment methods, the webhook URL and
+whether it is HTTPS, which credentials are set, the API base URL and the checkout
+window. Configuration is environment-based, so there is nothing to edit in the
+dashboard.
 
-For any unpaid order, **Re-check with MTN** asks the status API for the latest
-result and applies the same verification rules as the customer flow. Use it when
-a customer says they approved the prompt but the page has not updated.
+For any unpaid order, **Re-check with Bachs** fetches the latest checkout session
+and applies the same verification rules as the customer flow. Use it when a
+customer says they paid but the page has not updated.
 
-**Needs attention** means MTN confirmed money but automatic fulfilment was not
+**Needs attention** means Bachs confirmed money but automatic fulfilment was not
 safe. Never ask that customer to pay again. Compare the amount paid and the order
 total, then refund or fulfil manually.
 
-An unanswered prompt expires after `MOMO_PROMPT_MINUTES` (10 by default). The
-customer can start a new payment from the order page; the server reuses an
-outstanding request instead of sending a second prompt and caps how many prompts
-an order can have. A retry reuses the stored `X-Reference-Id`, which MTN treats
-as an idempotency key, so a lost response cannot double-charge.
+An unpaid checkout expires after `BACHS_CHECKOUT_EXPIRES_MINUTES` (60 by default).
+The customer can start a new payment from the order page. The server reuses an
+open checkout while it is still valid and caps how many checkouts an order can
+have. Every new attempt gets a fresh `reference`, because Bachs requires
+references to be unique forever, even for expired sessions.
 
 ### 5. Data storage
 
@@ -463,32 +386,41 @@ Local development without Firebase still uses the JSON files under
 fallback is single-process only — never use it in production.
 
 Stock is decremented inside the same Firestore transaction that marks the order
-paid, so two callbacks arriving on different instances cannot both reduce stock.
+paid, so a webhook and a status poll arriving on different instances cannot both
+reduce stock.
 
 ### 6. Testing without live credentials
 
-`MOMO_BASE_URL` exists so the integration can be exercised against a local stub.
-When using a stub, still set `MOMO_SUBSCRIPTION_KEY`, `MOMO_USER_ID`,
-`MOMO_API_KEY` and `PUBLIC_APP_URL` so the normal code path runs. Never point that
-variable at a third-party server in production.
+`BACHS_BASE_URL` exists so the integration can be exercised against a local stub.
+Run:
 
-MTN sandbox credentials are the easiest way to exercise the real prompt flow.
-Set `MOMO_ENV=sandbox`, use the sandbox credentials, and pay from an MTN test
-number registered for the sandbox.
+```bash
+npm run test:payments
+```
+
+The test starts a stub Bachs API and the real server, then covers hosted checkout
+creation, signed webhooks, duplicate delivery, amount mismatch, expiry,
+underpayment, `no_payment_required`, and secret exposure. It never calls the real
+Bachs API and does not change live data.
+
+For a real sandbox test, set `BACHS_ENV=sandbox` with a sandbox key and webhook
+secret, deploy public `PUBLIC_APP_URL` and `PUBLIC_SERVER_URL` values, and pay
+with the sandbox credentials Bachs provides. Bachs refuses localhost redirect
+URLs, so the success and cancel pages must be publicly reachable.
 
 The integration is also safe to test manually:
 
 - Submitting the same order twice with the same `idempotencyKey` returns the
   original order instead of creating a second one.
-- A callback and a page poll arriving together mark the order paid once.
-- A callback for an unknown reference is acknowledged and ignored.
-- A callback only triggers a status lookup; the body is never trusted.
+- A webhook and a page poll arriving together mark the order paid once.
+- A webhook for an unknown checkout is acknowledged and ignored.
+- A webhook only triggers a Bachs checkout lookup; the body is never trusted.
+- An invalid or stale webhook signature is rejected before any processing.
 - A paid amount or currency that does not match the order never decrements stock;
   the order becomes `attention`.
-- An expired prompt can be re-sent from the order page without creating a
-  duplicate charge.
-- Missing or rejected MTN credentials surface as a configuration error, not as a
-  customer payment failure.
+- An expired checkout can be replaced from the order page without double-charging.
+- Missing or rejected Bachs credentials surface as a configuration error, not as
+  a customer payment failure.
 
 
 

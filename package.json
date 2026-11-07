@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "server": "node server/index.js",
     "sync:catalogue": "node scripts/generate-catalogue.mjs",
-    "momo:diagnose": "node scripts/momo-diagnose.mjs"
+    "test:payments": "node tests/bachs-payment-flow.js"
   },
   "dependencies": {
     "clsx": "^2.0.0",

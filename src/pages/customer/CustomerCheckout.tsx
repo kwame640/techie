@@ -4,12 +4,12 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
+  CreditCard,
   Loader2,
   LockKeyhole,
   MapPin,
   ShieldCheck,
   ShoppingBag,
-  Smartphone,
   Store,
   Truck,
 } from 'lucide-react';
@@ -251,24 +251,32 @@ export const CustomerCheckout = () => {
         if (!buyNowProductId) clearCart();
       }
 
-      // Ask the server to send an MTN MoMo RequestToPay prompt to the
-      // customer's phone. There is no hosted checkout to redirect to; the
-      // order page polls MTN's status until the prompt is approved.
-      let payError: string | null = null;
+      // Create (or reuse) a hosted Bachs checkout session, then hand the
+      // customer to Bachs' secure page. The redirect is only a navigation
+      // hint: the order is marked paid by a verified webhook or a server-side
+      // checkout-session lookup, never by returning to this site.
       try {
-        const started = await apiRequest<{ order: OrderView }>(
+        const started = await apiRequest<{ order: OrderView; checkoutUrl?: string }>(
           `/api/orders/${encodeURIComponent(order.id)}/pay`,
           { method: 'POST' }
         );
         order = started.order;
+        const checkoutUrl = started.checkoutUrl || started.order?.checkoutUrl || order.checkoutUrl;
+        if (checkoutUrl) {
+          rememberOrderId(order.id);
+          window.location.assign(checkoutUrl);
+          return;
+        }
+        navigate(`/order/${order.id}`, {
+          state: { payError: 'We could not open the secure checkout. Please try again from your order page.' },
+        });
       } catch (payFailure) {
-        payError =
+        const payError =
           payFailure instanceof ApiError
             ? payFailure.message
-            : 'We could not send the MTN MoMo request. You can try again on the order page.';
+            : 'We could not open the secure Bachs checkout. You can try again on the order page.';
+        navigate(`/order/${order.id}`, { state: { payError } });
       }
-
-      navigate(`/order/${order.id}`, { state: { payError } });
     } catch (error) {
       if (error instanceof ApiError) {
         setPayError(error.message);
@@ -347,7 +355,7 @@ export const CustomerCheckout = () => {
                 </div>
 
                 <div>
-                  <label className={labelClass} htmlFor="checkout-phone">MTN MoMo phone number</label>
+                  <label className={labelClass} htmlFor="checkout-phone">Phone number</label>
                   <input
                     id="checkout-phone"
                     className={inputClass}
@@ -512,16 +520,16 @@ export const CustomerCheckout = () => {
                 <h2 className="text-lg font-bold">Payment method</h2>
               </div>
               <p className="text-sm text-[#927f74] mb-6">
-                Pay with MTN Mobile Money. Enter the MTN number you want to pay from, then approve the
-                PIN prompt on your phone. No card or bank details are needed.
+                Pay with mobile money or card on Bachs' secure checkout. You’ll be redirected to Bachs to
+                approve the payment, then brought back here automatically.
               </p>
 
               <div className="rounded-xl border border-[#6f3d27] bg-[#fbf5f1] ring-1 ring-[#6f3d27] p-4 flex items-start gap-3">
-                <Smartphone className="w-5 h-5 text-[#6f3d27] shrink-0 mt-0.5" />
+                <CreditCard className="w-5 h-5 text-[#6f3d27] shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-sm">MTN Mobile Money (MoMo)</p>
+                  <p className="font-semibold text-sm">Mobile money or card</p>
                   <p className="text-xs text-[#927f74] mt-0.5">
-                    A payment request is sent to your phone · MTN wallets only
+                    Secure hosted checkout by Bachs · You choose your payment method there
                   </p>
                 </div>
               </div>
@@ -536,8 +544,8 @@ export const CustomerCheckout = () => {
                 <div className="mt-4 rounded-xl bg-[#f5faf5] border border-[#dcecdd] p-4 text-xs text-[#45704c] flex gap-2">
                   <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
-                    NKAY confirms the exact total before sending the MoMo request. Your PIN is entered
-                    on your phone — never on this page.
+                    NKAY locks the exact total before opening checkout. Your payment PIN or card details
+                    are entered on Bachs' page — never on NKAY.
                   </span>
                 </div>
               )}
@@ -548,7 +556,7 @@ export const CustomerCheckout = () => {
                   <div>
                     <p className="font-semibold">Payments aren’t set up yet</p>
                     <p className="mt-1">
-                      MTN MoMo is not configured on the NKAY server. Please contact NKAY to finish this order.
+                      Bachs payments are not configured on the NKAY server. Please contact NKAY to finish this order.
                     </p>
                   </div>
                 </div>
@@ -578,17 +586,17 @@ export const CustomerCheckout = () => {
               >
                 {processing ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Sending MoMo request…
+                    <Loader2 className="w-4 h-4 animate-spin" /> Opening secure checkout…
                   </>
                 ) : (
                   <>
                     <LockKeyhole className="w-4 h-4" />
-                    {quote ? `Pay ${formatGhs(quote.total)} with MTN MoMo` : 'Preparing your order…'}
+                    {quote ? `Continue to pay ${formatGhs(quote.total)}` : 'Preparing your order…'}
                   </>
                 )}
               </button>
               <p className="mt-3 text-center text-[11px] text-[#9a887d] flex items-center justify-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5" /> Stock is only reserved after MTN confirms your payment.
+                <ShieldCheck className="w-3.5 h-3.5" /> Stock is only reserved after Bachs confirms your payment.
               </p>
             </section>
           </form>

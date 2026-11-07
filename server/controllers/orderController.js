@@ -9,7 +9,7 @@ import {
   createOrder as persistOrder,
   finalizePaidOrder,
   getOrderById,
-  getOrderByPaymentToken,
+  getOrderByCheckoutId,
   findByIdempotencyKey,
   getOrderByReference,
   orderStoreInfo,
@@ -19,24 +19,27 @@ import {
   newOrderId,
 } from '../models/orderModel.js';
 import {
-  adminMoMoSettings,
-  createRequestToPay,
-  getMoMoConfig,
-  isMoMoConfigured,
-  publicMoMoSettings,
-  queryTransaction,
-  toMsisdn,
-} from '../services/momoService.js';
-import { randomBytes, randomUUID } from 'crypto';
+  adminBachsSettings,
+  createCheckoutSession,
+  getBachsConfig,
+  isBachsConfigured,
+  normalizeCheckoutSession,
+  publicBachsSettings,
+  retrieveCheckoutSession,
+  toE164,
+  verifyBachsSignature,
+} from '../services/bachsService.js';
+import { randomBytes } from 'crypto';
 
 const MAX_ITEMS = 20;
 const MAX_QUANTITY = 99;
 
-// MTN MoMo pushes a PIN prompt to the customer's phone. We reuse an
-// outstanding request instead of sending a second prompt, and never send more
-// than this many prompts for a single order.
+// A hosted checkout is reused while it is still open. A customer never needs
+// more than a handful of sessions for one order, and the reference must be
+// unique forever on Bachs' side.
 const MAX_PAYMENT_ATTEMPTS = 5;
 const PAYMENT_LINK_MIN_INTERVAL_MS = 20 * 1000;
+const MAX_PROCESSED_EVENTS = 50;
 
 function httpError(status, message, code, details) {
   const error = new Error(message);
@@ -222,6 +225,8 @@ export function publicOrder(order) {
     paymentMethod: order.paymentMethod || null,
     paymentPhone: order.paymentPhone || null,
     paymentReference: order.paymentReference || order.orderNumber || null,
+    paymentCheckoutId: order.paymentCheckoutId || null,
+    checkoutUrl: order.paymentLink || null,
     paymentLink: order.paymentLink || null,
     paymentLinkCreatedAt: order.paymentLinkCreatedAt || null,
     paymentLinkExpiresAt: order.paymentLinkExpiresAt || null,
@@ -259,12 +264,12 @@ export async function createOrder(req, res) {
       }
     }
 
-    if (!isMoMoConfigured()) {
+    if (!isBachsConfigured()) {
       throw httpError(
         503,
-        'Mobile money payments are not set up yet. Please contact NKAY to complete this order.',
+        'Card and mobile money payments are not set up yet. Please contact NKAY to complete this order.',
         'PAYMENTS_NOT_CONFIGURED',
-        { missing: getMoMoConfig().missing }
+        { missing: getBachsConfig().missing }
       );
     }
 
@@ -329,14 +334,15 @@ export async function createOrder(req, res) {
       idempotencyKey: idempotencyKey || null,
       paymentStatus: 'pending',
       orderStatus: 'new',
-      paymentChannel: 'mtn_momo',
-      paymentProvider: 'mtn_momo',
+      paymentChannel: 'bachs',
+      paymentProvider: 'bachs',
       paymentMethod: null,
       paymentPhone: null,
       paymentReference: null,
       paymentReferences: [],
-      paymentToken: null,
-      paymentTokens: [],
+      paymentCheckoutId: null,
+      paymentCheckoutIds: [],
+      paymentEventIds: [],
       paymentLink: null,
       paymentLinkCreatedAt: null,
       paymentLinkExpiresAt: null,
@@ -384,11 +390,11 @@ export async function listCustomerOrders(req, res) {
 }
 
 export function getPaymentSettings(_req, res) {
-  return res.json({ success: true, settings: publicMoMoSettings() });
+  return res.json({ success: true, settings: publicBachsSettings() });
 }
 
 export function getAdminPaymentSettings(_req, res) {
-  return res.json({ success: true, settings: adminMoMoSettings() });
+  return res.json({ success: true, settings: adminBachsSettings() });
 }
 
 function paymentReferenceMatches(order, reference) {
@@ -399,40 +405,47 @@ function paymentReferenceMatches(order, reference) {
   return Array.isArray(order.paymentReferences) && order.paymentReferences.includes(needle);
 }
 
-function paymentTokenMatches(order, token) {
-  const needle = String(token || '').trim();
+function paymentCheckoutIdMatches(order, checkoutId) {
+  const needle = String(checkoutId || '').trim();
   if (!needle) return false;
-  if (needle === order.paymentToken) return true;
-  return Array.isArray(order.paymentTokens) && order.paymentTokens.includes(needle);
+  if (needle === order.paymentCheckoutId) return true;
+  return Array.isArray(order.paymentCheckoutIds) && order.paymentCheckoutIds.includes(needle);
 }
 
 /**
- * Resolves the MTN reference id to query for this order.
- * A reference supplied by the browser/callback is only accepted when it
- * belongs to this order, so one customer can never trigger a lookup against
- * another.
+ * Resolves the Bachs checkout id to query for this order. An id supplied by
+ * the browser/webhook is only accepted when it belongs to this order, so one
+ * customer can never trigger a lookup against another.
  */
-function resolvePaymentToken(order, suppliedToken) {
-  const supplied = String(suppliedToken || '').trim();
+function resolveCheckoutId(order, suppliedCheckoutId) {
+  const supplied = String(suppliedCheckoutId || '').trim();
   if (supplied) {
-    if (!paymentTokenMatches(order, supplied)) {
-      throw httpError(400, 'The payment token does not match this order.', 'PAYMENT_TOKEN_MISMATCH');
+    if (!paymentCheckoutIdMatches(order, supplied)) {
+      throw httpError(400, 'The checkout id does not match this order.', 'PAYMENT_CHECKOUT_MISMATCH');
     }
     return supplied;
   }
-  return String(order.paymentToken || '').trim();
+  return String(order.paymentCheckoutId || '').trim();
+}
+
+function pesewasFromAmount(value) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.round(parsed * 100);
 }
 
 /**
- * Applies an MTN-verified paid result to an order.
+ * Applies a Bachs-verified paid result to an order.
  *
  * The final "is it paid?" check, stock decrement and order write happen inside
- * one Firestore transaction (see finalizePaidOrder). Two callbacks arriving at
- * the same moment on different serverless instances therefore serialise: one
- * commits, the other sees `paymentStatus: 'paid'` and leaves inventory alone.
+ * one Firestore transaction (see finalizePaidOrder). Two webhooks or a webhook
+ * plus a status poll arriving at the same moment on different serverless
+ * instances therefore serialise: one commits, the other sees
+ * `paymentStatus: 'paid'` and leaves inventory alone.
  *
- * `verification` comes from the MTN status API, never from a callback body,
- * the browser or a query string.
+ * `verification` comes from the Bachs checkout-session API (or a verified
+ * webhook when no checkout id exists), never from a browser redirect or query
+ * string.
  */
 async function applyVerifiedPayment(orderId, verification, actor) {
   const current = await getOrderById(orderId);
@@ -449,27 +462,27 @@ async function applyVerifiedPayment(orderId, verification, actor) {
   const paidPesewas = Number.isFinite(verification.amountPesewas) ? verification.amountPesewas : null;
   const currency = String(verification.currency || '').toUpperCase();
   const expectedPesewas = Math.round(Number(current.totalPesewas) || 0);
-  const expectedCurrency = String(getMoMoConfig().currency || current.currency || 'GHS').toUpperCase();
+  const expectedCurrency = String(getBachsConfig().currency || current.currency || 'GHS').toUpperCase();
 
   const mismatchReason = (() => {
     if (!(paidPesewas > 0)) {
-      return 'MTN confirmed a payment but did not return a valid amount. Please contact NKAY support — do not pay again.';
+      return 'Bachs confirmed a payment but did not return a valid amount. Please contact NKAY support — do not pay again.';
     }
     if (currency !== expectedCurrency) {
-      return `MTN confirmed a payment in ${currency || 'an unknown currency'} instead of ${expectedCurrency}. Please contact NKAY support — do not pay again.`;
+      return `Bachs confirmed a payment in ${currency || 'an unknown currency'} instead of ${expectedCurrency}. Please contact NKAY support — do not pay again.`;
     }
     if (paidPesewas !== expectedPesewas) {
-      return `MTN confirmed ${toGhs(paidPesewas)} but this order total is ${toGhs(expectedPesewas)}. Please contact NKAY support — do not pay again.`;
+      return `Bachs confirmed ${toGhs(paidPesewas)} but this order total is ${toGhs(expectedPesewas)}. Please contact NKAY support — do not pay again.`;
     }
     return '';
   })();
 
   const paymentDetails = {
-    paymentProvider: 'mtn_momo',
-    paymentChannel: 'mtn_momo',
-    paymentMethod: 'mtn_momo',
+    paymentProvider: 'bachs',
+    paymentChannel: 'bachs',
+    paymentMethod: verification.paymentMethod || current.paymentMethod || 'bachs',
     paymentTransactionId: transactionId,
-    paymentToken: verification.token || current.paymentToken || null,
+    paymentCheckoutId: verification.checkoutId || current.paymentCheckoutId || null,
     amountPaidPesewas: paidPesewas || null,
     paymentCurrency: currency || null,
     paymentCheckedAt: nowIso,
@@ -502,50 +515,52 @@ async function applyVerifiedPayment(orderId, verification, actor) {
 }
 
 /**
- * Re-queries MTN and records the authoritative result for an order.
- * Never trusts a callback payload, the browser, or a query string.
+ * Re-queries Bachs and records the authoritative result for an order.
+ * Never trusts a redirect, a query string, or a webhook body on its own.
  */
-async function verifyPaymentForOrder(order, actor, { token } = {}) {
-  const paymentToken = resolvePaymentToken(order, token);
-  if (!paymentToken) {
+async function verifyPaymentForOrder(order, actor, { checkoutId } = {}) {
+  const resolvedCheckoutId = resolveCheckoutId(order, checkoutId);
+  if (!resolvedCheckoutId) {
     return {
       order,
       state: 'pending',
-      message: 'This order has no payment request yet. Start the payment again.',
+      message: 'This order has no checkout session yet. Start the payment again.',
     };
   }
 
-  const verification = await queryTransaction(paymentToken);
+  const lookup = await retrieveCheckoutSession(resolvedCheckoutId);
 
-  if (!verification.ok) {
-    if (verification.reason === 'not_configured') {
-      return { order, state: 'unavailable', message: 'MTN Mobile Money is not configured on this server.' };
+  if (!lookup.ok) {
+    if (lookup.reason === 'not_configured') {
+      return { order, state: 'unavailable', message: 'Bachs is not configured on this server.' };
     }
-    if (verification.reason === 'credentials') {
+    if (lookup.reason === 'credentials') {
       return {
         order,
         state: 'unavailable',
-        message: 'MTN rejected this server’s MoMo credentials. Contact NKAY support with your order number.',
+        message: 'Bachs rejected this server’s API key. Contact NKAY support with your order number.',
       };
     }
-    if (verification.reason === 'not_found') {
+    if (lookup.reason === 'not_found') {
       return {
         order,
         state: 'pending',
-        message: 'MTN has not registered this payment request yet. We will keep checking.',
+        message: 'Bachs has not registered this checkout session yet. We will keep checking.',
       };
     }
     // Network/provider trouble is temporary: keep the order exactly as it is
-    // and let the next poll or the reconciler try again.
+    // and let the next poll, webhook or reconciler try again.
     return {
       order,
       state: 'unavailable',
-      message: 'We could not reach MTN to confirm this payment yet. This page will keep checking.',
+      message: 'We could not reach Bachs to confirm this payment yet. This page will keep checking.',
     };
   }
 
-  if (verification.token && !paymentTokenMatches(order, verification.token)) {
-    const reason = 'MTN returned payment details for a different request. Please contact NKAY support — do not pay again.';
+  const verification = normalizeCheckoutSession(lookup.session);
+
+  if (verification.checkoutId && verification.checkoutId !== resolvedCheckoutId) {
+    const reason = 'Bachs returned payment details for a different checkout. Please contact NKAY support — do not pay again.';
     const updated = await updateOrder(order.id, {
       paymentStatus: 'attention',
       paymentCheckedAt: new Date().toISOString(),
@@ -555,7 +570,7 @@ async function verifyPaymentForOrder(order, actor, { token } = {}) {
   }
 
   if (verification.orderReference && !paymentReferenceMatches(order, verification.orderReference)) {
-    const reason = 'MTN returned payment details that do not match this order. Please contact NKAY support — do not pay again.';
+    const reason = 'Bachs returned payment details that do not match this order. Please contact NKAY support — do not pay again.';
     const updated = await updateOrder(order.id, {
       paymentStatus: 'attention',
       paymentCheckedAt: new Date().toISOString(),
@@ -564,24 +579,41 @@ async function verifyPaymentForOrder(order, actor, { token } = {}) {
     return { order: updated, state: 'attention', message: reason };
   }
 
+  const withCheckout = { ...verification, checkoutId: resolvedCheckoutId };
+
   if (verification.state === 'paid') {
-    return applyVerifiedPayment(order.id, verification, actor);
+    return applyVerifiedPayment(order.id, withCheckout, actor);
   }
 
   const nowIso = new Date().toISOString();
   const transactionDetails = {
-    paymentProvider: 'mtn_momo',
-    paymentChannel: 'mtn_momo',
-    paymentMethod: 'mtn_momo',
+    paymentProvider: 'bachs',
+    paymentChannel: 'bachs',
+    paymentMethod: verification.paymentMethod || order.paymentMethod || 'bachs',
     paymentTransactionId: verification.transactionId || order.paymentTransactionId || null,
-    paymentToken: verification.token || order.paymentToken || null,
+    paymentCheckoutId: resolvedCheckoutId,
     paymentCheckedAt: nowIso,
   };
 
-  if (verification.state === 'failed') {
-    const reason = verification.resultText
-      ? `MTN did not complete this payment (${verification.resultText}). You can try again — you have not been charged.`
-      : 'The payment was not completed. You can try again — you have not been charged.';
+  const expiresAt = verification.expiresAt
+    ? Date.parse(verification.expiresAt)
+    : order.paymentLinkExpiresAt
+      ? Date.parse(order.paymentLinkExpiresAt)
+      : 0;
+  const sessionExpired = Boolean(
+    expiresAt && expiresAt < Date.now() && verification.checkoutStatus === 'open'
+  );
+
+  if (verification.state === 'failed' || sessionExpired) {
+    const reason = (() => {
+      if (verification.checkoutStatus === 'expired' || sessionExpired) {
+        return 'The secure checkout expired. You can start a new payment — you have not been charged.';
+      }
+      if (['cancelled', 'canceled'].includes(verification.checkoutStatus)) {
+        return 'The secure checkout was cancelled. You can start a new payment — you have not been charged.';
+      }
+      return 'The payment was not completed. You can try again — you have not been charged.';
+    })();
     const updated = await updateOrder(order.id, {
       ...transactionDetails,
       paymentStatus: 'failed',
@@ -591,26 +623,14 @@ async function verifyPaymentForOrder(order, actor, { token } = {}) {
     return { order: updated, state: 'failed', message: reason };
   }
 
-  const expiresAt = order.paymentLinkExpiresAt ? Date.parse(order.paymentLinkExpiresAt) : 0;
-  if (expiresAt && expiresAt < Date.now()) {
-    const reason = 'The MTN MoMo payment request expired. You can start a new payment — you have not been charged.';
-    const updated = await updateOrder(order.id, {
-      ...transactionDetails,
-      paymentStatus: 'failed',
-      orderStatus: 'new',
-      failureReason: reason,
-    });
-    return { order: updated, state: 'failed', message: reason };
-  }
-
-  // Pending or an unrecognised result: MTN has not reached a final state.
+  // Pending or an unrecognised result: Bachs has not reached a final state.
   // Record the check so the UI and reconciler can see progress without
   // changing the outcome.
   const updated = await updateOrder(order.id, transactionDetails);
   return {
     order: updated,
     state: 'pending',
-    message: 'Waiting for you to approve the MTN MoMo prompt on your phone.',
+    message: 'Waiting for Bachs to confirm your payment.',
   };
 }
 
@@ -634,34 +654,36 @@ export async function initiateOrderPayment(req, res) {
         'PAYMENT_NEEDS_ATTENTION'
       );
     }
-    if (!isMoMoConfigured()) {
+    if (!isBachsConfigured()) {
       throw httpError(
         503,
-        'Mobile money payments are not set up yet. Please contact NKAY to complete this order.',
+        'Card and mobile money payments are not set up yet. Please contact NKAY to complete this order.',
         'PAYMENTS_NOT_CONFIGURED',
-        { missing: getMoMoConfig().missing }
+        { missing: getBachsConfig().missing }
       );
     }
 
-    const config = getMoMoConfig();
+    const config = getBachsConfig();
     const now = Date.now();
     const attempts = Number(order.paymentAttempts) || 0;
     const expiresAt = order.paymentLinkExpiresAt ? Date.parse(order.paymentLinkExpiresAt) : 0;
-    const livePrompt = Boolean(
+    const liveCheckout = Boolean(
       order.paymentStatus === 'processing' &&
-        order.paymentToken &&
+        order.paymentCheckoutId &&
+        order.paymentLink &&
         (!expiresAt || expiresAt > now)
     );
 
-    // Reuse an outstanding prompt instead of sending a second one.
-    if (livePrompt) {
+    // Reuse an open hosted checkout instead of creating a second session.
+    if (liveCheckout) {
       return res.json({
         success: true,
         order: publicOrder(order),
         state: 'processing',
         reused: true,
-        paymentPhone: order.paymentPhone || toMsisdn(order.customerPhone),
-        message: `A payment request is already waiting on ${order.paymentPhone || order.customerPhone}. Approve the MTN MoMo prompt on your phone.`,
+        checkoutUrl: order.paymentLink,
+        checkoutId: order.paymentCheckoutId,
+        message: 'Your secure checkout is still open. Continue there to complete payment.',
       });
     }
 
@@ -684,78 +706,84 @@ export async function initiateOrderPayment(req, res) {
       );
     }
 
-    const payerPhone = toMsisdn(order.customerPhone);
-    if (!/^233\d{9}$/.test(payerPhone)) {
+    if (!config.appUrl) {
       throw httpError(
-        400,
-        'Enter a valid Ghana MTN MoMo number on this order before paying.',
-        'INVALID_PAYMENT_PHONE'
+        503,
+        'Checkout redirect URLs are not configured. Please contact NKAY to complete this order.',
+        'PAYMENT_REDIRECT_NOT_CONFIGURED'
       );
     }
 
     const txRef = newPaymentReference(order.orderNumber);
-    // The reference id is the MTN idempotency key. It is persisted BEFORE the
-    // charge request so a retry after a lost response reuses it instead of
-    // sending a second debit.
-    const referenceId = randomUUID();
+    // The Bachs reference is persisted BEFORE the session is created so a
+    // retry after a lost response can still be matched by a webhook.
     const createdIso = new Date().toISOString();
-    const promptMs = Math.max(5, Number(config.promptMinutes) || 10) * 60 * 1000;
     const previousReferences = Array.isArray(order.paymentReferences) ? order.paymentReferences : [];
-    const previousTokens = Array.isArray(order.paymentTokens) ? order.paymentTokens : [];
+    const successUrl = `${config.appUrl}/order/${encodeURIComponent(order.id)}`;
+    const cancelUrl = `${config.appUrl}/order/${encodeURIComponent(order.id)}?payment=cancelled`;
 
-    const updated = await updateOrder(order.id, {
-      paymentStatus: 'processing',
-      orderStatus: 'new',
-      paymentProvider: 'mtn_momo',
-      paymentChannel: 'mtn_momo',
-      paymentMethod: 'mtn_momo',
-      paymentPhone: payerPhone,
+    const prepared = await updateOrder(order.id, {
+      paymentProvider: 'bachs',
+      paymentChannel: 'bachs',
+      paymentMethod: config.paymentMethodTypes[0] || 'bachs',
+      paymentPhone: null,
       paymentReference: txRef,
       paymentReferences: [...new Set([...previousReferences, txRef])],
-      paymentToken: referenceId,
-      paymentTokens: [...new Set([...previousTokens, referenceId])],
-      paymentLink: null,
-      paymentLinkCreatedAt: createdIso,
-      paymentLinkExpiresAt: new Date(now + promptMs).toISOString(),
-      paymentTransactionId: null,
       paymentCheckedAt: createdIso,
       paymentAttempts: attempts + 1,
       failureReason: null,
     });
 
+    let created;
     try {
-      await createRequestToPay({
-        referenceId,
-        orderReference: txRef,
+      created = await createCheckoutSession({
+        reference: txRef,
         amountPesewas: order.totalPesewas,
-        currency: config.currency,
-        customerPhone: payerPhone,
+        currency: config.currency || order.currency || 'GHS',
         orderNumber: order.orderNumber,
-        description: `NKAY order ${order.orderNumber}`,
+        customerEmail: order.customerEmail,
+        customerName: order.customerName,
+        customerPhone: order.customerPhone,
+        successUrl,
+        cancelUrl,
+        metadata: { order_id: order.id, order_number: order.orderNumber },
       });
     } catch (error) {
-      // Definite rejections are recorded on the order. An ambiguous network or
-      // provider failure stays `processing` so the status poll can still settle
-      // the reference that MTN may have accepted.
-      const ambiguous =
-        error.code === 'PAYMENT_PROVIDER_UNREACHABLE' || error.code === 'PAYMENT_PROVIDER_ERROR';
-      if (!ambiguous) {
-        await updateOrder(order.id, {
-          paymentStatus: 'failed',
-          orderStatus: 'new',
-          paymentCheckedAt: new Date().toISOString(),
-          failureReason: error.message || 'MTN rejected the payment request.',
-        });
-      }
+      // No checkout URL reached the browser, so the customer cannot have paid
+      // this attempt. Record the failure and let them start a new session.
+      await updateOrder(order.id, {
+        paymentStatus: 'failed',
+        orderStatus: 'new',
+        paymentCheckedAt: new Date().toISOString(),
+        failureReason: error.message || 'Bachs rejected the checkout request.',
+      });
       throw error;
     }
 
+    const previousCheckoutIds = Array.isArray(order.paymentCheckoutIds) ? order.paymentCheckoutIds : [];
+    const updated = await updateOrder(order.id, {
+      paymentStatus: 'processing',
+      orderStatus: 'new',
+      paymentProvider: 'bachs',
+      paymentChannel: 'bachs',
+      paymentMethod: config.paymentMethodTypes[0] || 'bachs',
+      paymentCheckoutId: created.checkoutId,
+      paymentCheckoutIds: [...new Set([...previousCheckoutIds, created.checkoutId])],
+      paymentLink: created.checkoutUrl,
+      paymentLinkCreatedAt: created.createdAt || createdIso,
+      paymentLinkExpiresAt: created.expiresAt || new Date(now + config.expiresMinutes * 60 * 1000).toISOString(),
+      paymentTransactionId: null,
+      paymentCheckedAt: new Date().toISOString(),
+      failureReason: null,
+    });
+
     return res.status(201).json({
       success: true,
-      order: publicOrder((await getOrderById(order.id)) || updated),
-      paymentPhone: payerPhone,
+      order: publicOrder(updated || prepared || order),
+      checkoutUrl: created.checkoutUrl,
+      checkoutId: created.checkoutId,
       state: 'processing',
-      message: `Payment request sent to ${payerPhone}. Approve the MTN MoMo prompt on your phone.`,
+      message: 'Continue to the secure Bachs checkout to complete your payment.',
     });
   } catch (error) {
     return sendError(res, error);
@@ -771,16 +799,16 @@ export async function verifyOrderPayment(req, res) {
     if (order.paymentStatus === 'paid') {
       return res.json({ success: true, order: publicOrder(order), state: 'paid', message: 'Payment confirmed.' });
     }
-    if (!isMoMoConfigured()) {
+    if (!isBachsConfigured()) {
       throw httpError(
         503,
-        'Mobile money payments are not set up yet. Please contact NKAY to complete this order.',
+        'Card and mobile money payments are not set up yet. Please contact NKAY to complete this order.',
         'PAYMENTS_NOT_CONFIGURED'
       );
     }
 
-    const token = String(req.body?.token || '').trim();
-    const result = await verifyPaymentForOrder(order, 'mtn-momo', { token });
+    const checkoutId = String(req.body?.checkoutId || req.body?.checkout_id || '').trim();
+    const result = await verifyPaymentForOrder(order, 'bachs-checkout', { checkoutId });
     return res.json({
       success: true,
       order: publicOrder(result.order),
@@ -798,17 +826,17 @@ export async function recheckOrderPayment(req, res) {
     if (!order) {
       throw httpError(404, 'Order not found.', 'ORDER_NOT_FOUND');
     }
-    if (!isMoMoConfigured()) {
+    if (!isBachsConfigured()) {
       throw httpError(
         503,
-        'MTN Mobile Money is not configured on this server.',
+        'Bachs is not configured on this server.',
         'PAYMENTS_NOT_CONFIGURED',
-        { missing: getMoMoConfig().missing }
+        { missing: getBachsConfig().missing }
       );
     }
 
-    const token = String(req.body?.token || '').trim();
-    const result = await verifyPaymentForOrder(order, req.adminEmail || 'admin', { token });
+    const checkoutId = String(req.body?.checkoutId || req.body?.checkout_id || '').trim();
+    const result = await verifyPaymentForOrder(order, req.adminEmail || 'admin', { checkoutId });
     return res.json({
       success: true,
       order: publicOrder(result.order),
@@ -820,68 +848,190 @@ export async function recheckOrderPayment(req, res) {
   }
 }
 
+async function markEventProcessed(order, eventId) {
+  const id = String(eventId || '').trim();
+  if (!id) return;
+  const previous = Array.isArray(order.paymentEventIds) ? order.paymentEventIds : [];
+  if (previous.includes(id)) return;
+  await updateOrder(order.id, {
+    paymentEventIds: [...previous, id].slice(-MAX_PROCESSED_EVENTS),
+  });
+}
+
+function verificationFromEventPayload(data) {
+  const status = String(data?.status || '').toUpperCase();
+  return {
+    state: ['SUCCEEDED', 'ACCEPTED', 'OVERPAID'].includes(status) ? 'paid' : 'pending',
+    checkoutId: String(data?.checkout_id || '').trim() || null,
+    orderReference: String(data?.reference || '').trim(),
+    transactionId: String(data?.charge_id || '').trim() || null,
+    amountPesewas: pesewasFromAmount(data?.amount),
+    currency: String(data?.currency || '').toUpperCase(),
+    paymentMethod: String(data?.payment_method || '').trim() || null,
+    resultText: status || null,
+  };
+}
+
+async function failOrder(order, reason) {
+  if (!order || order.paymentStatus === 'paid') return order;
+  return updateOrder(order.id, {
+    paymentStatus: 'failed',
+    orderStatus: 'new',
+    paymentCheckedAt: new Date().toISOString(),
+    failureReason: reason,
+  });
+}
+
 /**
- * MTN calls this URL after a payment attempt when a callback host is
- * registered. The payload is treated as a hint only: it is unsigned, so we
- * look up the order and then re-query MTN's status API before changing
- * anything.
+ * Processes one verified Bachs webhook.
+ *
+ * `checkout.completed` and `collection.succeeded` are treated as hints to
+ * re-fetch the checkout session. `collection.underpaid` never fulfils.
+ * Returns a small object for logging; throws on transient failures so Bachs
+ * retries the delivery.
  */
-export async function handleMoMoCallback(req, res) {
+async function processBachsEvent(event) {
+  const eventId = String(event?.id || '').trim();
+  const type = String(event?.type || '').trim();
+  const data = event?.data && typeof event.data === 'object' ? event.data : {};
+  const checkoutId = String(data.checkout_id || '').trim();
+  const reference = String(data.reference || '').trim();
+
+  if (!checkoutId && !reference) return { ignored: true };
+
+  const order =
+    (checkoutId ? await getOrderByCheckoutId(checkoutId) : null) ||
+    (reference ? await getOrderByReference(reference) : null);
+  if (!order) return { ignored: true };
+
+  const processed = Array.isArray(order.paymentEventIds) ? order.paymentEventIds : [];
+  if (eventId && processed.includes(eventId)) {
+    return { duplicate: true, orderNumber: order.orderNumber };
+  }
+  if (order.paymentStatus === 'paid') {
+    await markEventProcessed(order, eventId);
+    return { alreadyPaid: true, orderNumber: order.orderNumber };
+  }
+
+  if (type === 'collection.underpaid') {
+    const reason =
+      'Bachs reported an underpayment for this order. Please contact NKAY support — do not pay again.';
+    await updateOrder(order.id, {
+      paymentStatus: 'attention',
+      orderStatus: 'new',
+      paymentCheckedAt: new Date().toISOString(),
+      failureReason: reason,
+    });
+    await markEventProcessed(order, eventId);
+    return { state: 'attention', orderNumber: order.orderNumber };
+  }
+
+  if (type === 'checkout.expired' || type === 'collection.failed') {
+    if (checkoutId) {
+      const result = await verifyPaymentForOrder(order, 'bachs-webhook', { checkoutId });
+      if (result.state === 'pending') {
+        const reason =
+          type === 'checkout.expired'
+            ? 'The secure checkout expired. You can start a new payment — you have not been charged.'
+            : 'The payment was not completed. You can try again — you have not been charged.';
+        await failOrder(order, reason);
+      }
+      await markEventProcessed(order, eventId);
+      return { state: result.state, orderNumber: order.orderNumber };
+    }
+    const reason =
+      type === 'checkout.expired'
+        ? 'The secure checkout expired. You can start a new payment — you have not been charged.'
+        : 'The payment was not completed. You can try again — you have not been charged.';
+    await failOrder(order, reason);
+    await markEventProcessed(order, eventId);
+    return { state: 'failed', orderNumber: order.orderNumber };
+  }
+
+  if (type === 'checkout.completed' || type === 'collection.succeeded') {
+    if (data.payment_status === 'no_payment_required') {
+      await markEventProcessed(order, eventId);
+      return { ignored: true, reason: 'no_payment_required' };
+    }
+
+    if (checkoutId) {
+      const result = await verifyPaymentForOrder(order, 'bachs-webhook', { checkoutId });
+      if (result.state === 'paid' || result.state === 'attention' || result.state === 'failed') {
+        await markEventProcessed(order, eventId);
+      }
+      return { state: result.state, orderNumber: order.orderNumber };
+    }
+
+    // No checkout id: the signature is the authority (legacy/manual
+    // collections). Fulfil from the signed payload.
+    const verification = verificationFromEventPayload(data);
+    const result = await applyVerifiedPayment(order.id, verification, 'bachs-webhook');
+    await markEventProcessed(order, eventId);
+    return { state: result.state, orderNumber: order.orderNumber };
+  }
+
+  await markEventProcessed(order, eventId);
+  return { ignored: true, type };
+}
+
+/**
+ * Bachs posts webhooks here. The raw body is captured by express.raw before
+ * JSON parsing so the HMAC signature can be checked byte-for-byte.
+ */
+export async function handleBachsWebhook(req, res) {
   try {
-    const referenceId = String(
-      req.body?.referenceId ||
-        req.body?.reference_id ||
-        req.query?.referenceId ||
-        req.query?.reference_id ||
-        ''
-    ).trim();
-    const reference = String(
-      req.body?.externalId ||
-        req.body?.external_id ||
-        req.query?.externalId ||
-        req.query?.external_id ||
-        ''
-    ).trim();
-
-    if (!referenceId && !reference) {
-      return res.json({ success: true, ignored: true });
+    const config = getBachsConfig();
+    if (!config.webhookSecret) {
+      console.error('[bachs] webhook received but BACHS_WEBHOOK_SECRET is not set');
+      return res.status(503).json({ success: false, error: 'Webhook is not configured.' });
     }
 
-    const order =
-      (referenceId ? await getOrderByPaymentToken(referenceId) : null) ||
-      (reference ? await getOrderByReference(reference) : null);
-    if (!order) {
-      // Unknown reference: acknowledge so MTN does not keep retrying.
-      return res.json({ success: true, ignored: true });
-    }
-    if (order.paymentStatus === 'paid') {
-      return res.json({ success: true, alreadyPaid: true });
+    const rawBody = Buffer.isBuffer(req.body)
+      ? req.body
+      : Buffer.from(typeof req.body === 'string' ? req.body : '');
+
+    const verified = verifyBachsSignature({
+      rawBody,
+      signature: req.get('X-Bachs-Signature'),
+      signatureV2: req.get('X-Bachs-Signature-V2'),
+      timestamp: req.get('X-Bachs-Timestamp'),
+      secret: config.webhookSecret,
+      toleranceSeconds: config.webhookToleranceSeconds,
+    });
+
+    if (!verified) {
+      return res.status(400).json({ success: false, error: 'Invalid webhook signature.' });
     }
 
-    // Only query with a reference we know belongs to this order; otherwise
-    // fall back to the order's own latest reference.
-    const usableReference =
-      referenceId && paymentTokenMatches(order, referenceId) ? referenceId : undefined;
-    const result = await verifyPaymentForOrder(order, 'mtn-callback', { token: usableReference });
-    console.log(`MTN MoMo callback for ${order.orderNumber}: ${result.state}`);
-    return res.json({ success: true, state: result.state, alreadyPaid: result.state === 'paid' });
+    let event;
+    try {
+      event = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      return res.status(400).json({ success: false, error: 'Invalid webhook body.' });
+    }
+
+    const result = await processBachsEvent(event);
+    if (result.state) {
+      console.log(`Bachs webhook ${event.type || 'unknown'} for ${result.orderNumber || 'order'}: ${result.state}`);
+    }
+    return res.json({ success: true, ...result });
   } catch (error) {
-    // Always acknowledge callbacks we cannot process; MTN retries and the
-    // reconciler / page poll will catch up independently.
-    console.error('MTN MoMo callback error:', error);
-    return res.json({ success: true, ignored: true });
+    // Return 5xx so Bachs retries transient failures (for example a Firestore
+    // write or a Bachs status lookup that timed out).
+    console.error('Bachs webhook error:', error);
+    return res.status(500).json({ success: false, error: 'Webhook processing failed.' });
   }
 }
 
 /**
- * Reconciles live payments that have not received a usable callback.
- * Safe to call repeatedly and from a timer; it never sends a new prompt and
- * never marks an order paid without a fresh MTN status query.
+ * Reconciles live checkouts that have not received a usable webhook.
+ * Safe to call repeatedly and from a timer; it never creates a new session and
+ * never marks an order paid without a fresh Bachs status query.
  */
 let reconciling = false;
 export async function reconcilePendingPayments({ maxAgeMs = 24 * 60 * 60 * 1000, limit = 25 } = {}) {
   if (reconciling) return { checked: 0, skipped: true };
-  if (!isMoMoConfigured()) return { checked: 0, skipped: true };
+  if (!isBachsConfigured()) return { checked: 0, skipped: true };
 
   reconciling = true;
   try {
@@ -891,9 +1041,9 @@ export async function reconcilePendingPayments({ maxAgeMs = 24 * 60 * 60 * 1000,
     });
     let checked = 0;
     for (const order of orders) {
-      if (!order.paymentToken) continue;
+      if (!order.paymentCheckoutId) continue;
       try {
-        await verifyPaymentForOrder(order, 'reconciler');
+        await verifyPaymentForOrder(order, 'bachs-reconciler');
         checked += 1;
       } catch (error) {
         console.error(`Reconcile failed for ${order.orderNumber}:`, error.message);

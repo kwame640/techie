@@ -30,10 +30,10 @@ export interface OrderDelivery {
 }
 
 /**
- * pending     — order created; no MoMo request sent yet.
- * processing  — RequestToPay sent; waiting for the customer to approve the PIN prompt.
- * paid        — MTN verified the payment; stock has been reserved.
- * failed      — the payment failed, was declined, or the prompt expired.
+ * pending     — order created; no Bachs checkout session opened yet.
+ * processing  — a hosted Bachs checkout is open; waiting for the customer to pay.
+ * paid        — Bachs confirmed the payment; stock has been reserved.
+ * failed      — the checkout expired, was cancelled, or the payment failed.
  * attention   — money was received but cannot be fulfilled automatically
  *               (stock gone or amount mismatch). Requires a human/refund.
  */
@@ -51,12 +51,15 @@ export interface OrderView {
   deliveryFee: number;
   total: number;
   paymentStatus: OrderPaymentStatus;
-  paymentChannel: 'mtn_momo' | 'mobile_money' | null;
+  paymentChannel: 'bachs' | 'mobile_money' | 'card' | null;
   paymentProvider: string | null;
-  /** Payment rail when known, e.g. mtn_momo. */
+  /** Payment rail when known, e.g. MOMO_GHS or card. */
   paymentMethod: string | null;
   paymentPhone: string | null;
   paymentReference: string | null;
+  paymentCheckoutId: string | null;
+  /** Hosted Bachs checkout URL for this payment attempt. */
+  checkoutUrl: string | null;
   paymentLink: string | null;
   paymentLinkCreatedAt: string | null;
   paymentLinkExpiresAt: string | null;
@@ -72,25 +75,24 @@ export interface OrderView {
 }
 
 export interface PaymentSettings {
-  method: 'mtn_momo';
+  method: 'bachs';
   providerName: string;
   enabled: boolean;
-  callbackConfigured: boolean;
+  mode: 'sandbox' | 'live';
+  currency: string;
+  paymentMethods: string[];
+  webhookConfigured: boolean;
   missing: string[];
 }
 
 export interface AdminPaymentSettings extends PaymentSettings {
-  mode: 'sandbox' | 'live';
-  targetEnvironment: string;
-  currency: string;
-  subscriptionKeySet: boolean;
-  userIdSet: boolean;
   apiKeySet: boolean;
+  webhookSecretSet: boolean;
   apiBaseUrl: string;
-  callbackUrl: string | null;
-  callbackHost: string | null;
-  callbackSecure: boolean;
-  promptMinutes: number;
+  webhookUrl: string | null;
+  webhookSecure: boolean;
+  paymentMethodTypes: string[];
+  checkoutExpiresMinutes: number;
 }
 
 export interface PaymentVerificationResult {

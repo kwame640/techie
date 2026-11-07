@@ -128,8 +128,8 @@ export async function createOrder(order) {
   const record = stripUndefined({
     ...order,
     orderNumber: order.orderNumber || (await generateOrderNumber()),
-    // The order number is the initial payment reference. MTN gets a unique
-    // reference per RequestToPay attempt, which is stored when payment starts.
+    // The order number is the initial display reference. Each hosted checkout
+    // attempt gets a fresh Bachs reference, which is stored when payment starts.
     paymentReference: order.paymentReference || order.orderNumber || undefined,
     createdAt: now,
     updatedAt: now,
@@ -184,8 +184,8 @@ export async function getOrderByReference(reference) {
   return found ? found.docs[0].data() : null;
 }
 
-export async function getOrderByPaymentToken(token) {
-  const needle = String(token || '').trim();
+export async function getOrderByCheckoutId(checkoutId) {
+  const needle = String(checkoutId || '').trim();
   if (!needle) return null;
   const database = getFirestoreDb();
 
@@ -193,16 +193,16 @@ export async function getOrderByPaymentToken(token) {
     return (
       readLocalDb().find(
         (order) =>
-          order.paymentToken === needle ||
-          (Array.isArray(order.paymentTokens) && order.paymentTokens.includes(needle))
+          order.paymentCheckoutId === needle ||
+          (Array.isArray(order.paymentCheckoutIds) && order.paymentCheckoutIds.includes(needle))
       ) || null
     );
   }
 
   const collection = database.collection(ORDERS_COLLECTION);
   const matches = await Promise.all([
-    collection.where('paymentToken', '==', needle).limit(1).get(),
-    collection.where('paymentTokens', 'array-contains', needle).limit(1).get(),
+    collection.where('paymentCheckoutId', '==', needle).limit(1).get(),
+    collection.where('paymentCheckoutIds', 'array-contains', needle).limit(1).get(),
   ]);
   const found = matches.find((snapshot) => !snapshot.empty);
   return found ? found.docs[0].data() : null;
