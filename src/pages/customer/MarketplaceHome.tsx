@@ -198,7 +198,6 @@ export const MarketplaceHome = () => {
     });
   }, [marketplaceCompact, shopCompact]);
 
-  const featuredListings = useMemo(() => allCompact.slice(0, 18), [allCompact]);
   const popularNearYou = useMemo(() => shuffle(allCompact, 7).slice(0, 24), [allCompact]);
   const latestListings = useMemo(() => {
     return allCompact
@@ -530,20 +529,6 @@ export const MarketplaceHome = () => {
 
       {/* Main content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
-        {/* Featured Listings */}
-        <section className="mb-8 sm:mb-10">
-          <SectionHeader
-            accent="Today's Picks"
-            title="Featured Listings"
-            subtitle="Hand-picked products & deals from verified businesses across Ghana"
-          />
-          <div className={PRODUCT_GRID}>
-            {featuredListings.map((p, i) => (
-              <CompactProductCard key={`feat-${p.id}`} product={p} eager={i < 6} />
-            ))}
-          </div>
-        </section>
-
         {/* Category rails — structured so a live Jumia/AliExpress feed can replace this source later */}
         {categoryRails.map((rail) => (
           <section key={rail.category} className="mb-8 sm:mb-10">
