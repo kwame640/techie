@@ -22,6 +22,8 @@ export interface CartItem {
   quantity: number;
   selectedColor?: string;
   selectedSize?: string;
+  /** Chosen option per variation group, e.g. { Size: 'M', Colour: 'Black' }. */
+  selectedOptions?: Record<string, string>;
 }
 
 export interface Category {

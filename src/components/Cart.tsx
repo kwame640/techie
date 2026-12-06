@@ -1,5 +1,5 @@
 import React from 'react';
-import { useShop } from '../context/ShopContext';
+import { useShop, cartItemKey } from '../context/ShopContext';
 import { Button } from './ui/Button';
 import { Trash2, Plus, Minus } from 'lucide-react';
 import { Icon } from './ui/Icon';
@@ -35,7 +35,7 @@ export const Cart: React.FC = () => {
         <div className="lg:col-span-2 space-y-4">
           {cart.map((item) => (
             <div
-              key={item.product.id}
+              key={cartItemKey(item)}
               className="bg-white rounded-xl p-6 shadow-card flex gap-6"
             >
               <img
@@ -61,18 +61,27 @@ export const Cart: React.FC = () => {
                 {item.selectedSize && (
                   <p className="text-sm text-gray-500 mb-2">Size: {item.selectedSize}</p>
                 )}
+
+                {item.selectedOptions &&
+                  Object.entries(item.selectedOptions)
+                    .filter(([group]) => !/colou?r|^size$/i.test(group))
+                    .map(([group, option]) => (
+                      <p key={group} className="text-sm text-gray-500 mb-2">
+                        {group}: {option}
+                      </p>
+                    ))}
                 
                 <div className="flex items-center gap-4 mt-4">
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                      onClick={() => updateQuantity(cartItemKey(item), item.quantity - 1)}
                       className="w-8 h-8 rounded border border-gray-300 flex items-center justify-center hover:border-primary transition-colors"
                     >
                       <Icon icon={Minus} size={16} />
                     </button>
                     <span className="w-8 text-center font-medium">{item.quantity}</span>
                     <button
-                      onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                      onClick={() => updateQuantity(cartItemKey(item), item.quantity + 1)}
                       className="w-8 h-8 rounded border border-gray-300 flex items-center justify-center hover:border-primary transition-colors"
                     >
                       <Icon icon={Plus} size={16} />
@@ -80,7 +89,7 @@ export const Cart: React.FC = () => {
                   </div>
                   
                   <button
-                    onClick={() => removeFromCart(item.product.id)}
+                    onClick={() => removeFromCart(cartItemKey(item))}
                     className="text-red-500 hover:text-red-600 transition-colors"
                   >
                     <Icon icon={Trash2} size={18} />

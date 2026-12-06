@@ -13,10 +13,10 @@ interface ShopContextType {
   lastAdded: LastAddedItem | null;
   pendingCheckout: string | null;
   checkoutEmail: string;
-  addToCart: (product: Product, quantity?: number, color?: string, size?: string) => void;
-  removeFromCart: (productId: string) => void;
+  addToCart: (product: Product, quantity?: number, color?: string, size?: string, options?: Record<string, string>) => void;
+  removeFromCart: (itemKey: string) => void;
   clearCart: () => void;
-  updateQuantity: (productId: string, quantity: number) => void;
+  updateQuantity: (itemKey: string, quantity: number) => void;
   requestCheckout: (path: string) => void;
   clearPendingCheckout: () => void;
   setCheckoutEmail: (email: string) => void;
@@ -67,6 +67,22 @@ const mergeWishlist = (target: Product[], extra: Product[]): Product[] => {
   const ids = new Set(target.map((product) => product.id));
   return [...target, ...extra.filter((product) => !ids.has(product.id))];
 };
+
+/** Stable signature for a variant selection, e.g. "Colour=Black|Size=M". */
+export const variantSignature = (options?: Record<string, string>) =>
+  options && Object.keys(options).length
+    ? Object.keys(options)
+        .sort()
+        .map((group) => `${group}=${options[group]}`)
+        .join('|')
+    : '';
+
+/** Unique cart line id — the same product in two variants is two lines. */
+export const cartItemKey = (item: CartItem) =>
+  `${item.product.id}::${variantSignature(item.selectedOptions)}`;
+
+const matchesCartKey = (item: CartItem, key: string) =>
+  cartItemKey(item) === key || (!key.includes('::') && item.product.id === key);
 
 export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
@@ -124,39 +140,40 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem(wishlistKeyRef.current, JSON.stringify(wishlist));
   }, [wishlist]);
   
-  const addToCart = (product: Product, quantity = 1, color?: string, size?: string) => {
+  const addToCart = (product: Product, quantity = 1, color?: string, size?: string, options?: Record<string, string>) => {
+    const signature = variantSignature(options);
     setCart(prev => {
-      const existing = prev.find(item => item.product.id === product.id);
+      const existing = prev.find(
+        item => item.product.id === product.id && variantSignature(item.selectedOptions) === signature
+      );
       if (existing) {
         return prev.map(item =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + quantity }
-            : item
+          item === existing ? { ...item, quantity: item.quantity + quantity } : item
         );
       }
-      return [...prev, { product, quantity, selectedColor: color, selectedSize: size }];
+      return [...prev, { product, quantity, selectedColor: color, selectedSize: size, selectedOptions: options }];
     });
     setLastAdded({ product, quantity });
   };
-  
+
   const requestCheckout = (path: string) => setPendingCheckout(path);
 
   const clearPendingCheckout = () => setPendingCheckout(null);
 
-  const removeFromCart = (productId: string) => {
-    setCart(prev => prev.filter(item => item.product.id !== productId));
+  const removeFromCart = (itemKey: string) => {
+    setCart(prev => prev.filter(item => !matchesCartKey(item, itemKey)));
   };
 
   const clearCart = () => setCart([]);
-  
-  const updateQuantity = (productId: string, quantity: number) => {
+
+  const updateQuantity = (itemKey: string, quantity: number) => {
     if (quantity <= 0) {
-      removeFromCart(productId);
+      removeFromCart(itemKey);
       return;
     }
     setCart(prev =>
       prev.map(item =>
-        item.product.id === productId ? { ...item, quantity } : item
+        matchesCartKey(item, itemKey) ? { ...item, quantity } : item
       )
     );
   };

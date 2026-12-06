@@ -60,6 +60,35 @@ function isPhone(value) {
   return /^0\d{9}$/.test(phone) || /^233\d{9}$/.test(phone) || /^\+233\d{9}$/.test(phone);
 }
 
+const MAX_VARIANT_GROUPS = 8;
+const MAX_VARIANT_LENGTH = 60;
+
+function normalizeVariant(rawVariant) {
+  if (rawVariant == null) return null;
+  if (typeof rawVariant !== 'object' || Array.isArray(rawVariant)) {
+    throw httpError(400, 'Invalid product options.', 'INVALID_VARIANT');
+  }
+  const entries = Object.entries(rawVariant);
+  if (entries.length > MAX_VARIANT_GROUPS) {
+    throw httpError(400, 'Too many product options selected.', 'INVALID_VARIANT');
+  }
+  const clean = {};
+  for (const [rawGroup, rawOption] of entries) {
+    const group = String(rawGroup || '').trim().slice(0, MAX_VARIANT_LENGTH);
+    const option = String(rawOption || '').trim().slice(0, MAX_VARIANT_LENGTH);
+    if (!group || !option) {
+      throw httpError(400, 'Invalid product options.', 'INVALID_VARIANT');
+    }
+    clean[group] = option;
+  }
+  return Object.keys(clean).length ? clean : null;
+}
+
+function variantSignature(variant) {
+  if (!variant) return '';
+  return JSON.stringify(Object.keys(variant).sort().map((key) => [key, variant[key]]));
+}
+
 function normalizeItems(rawItems) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     throw httpError(400, 'Your order is empty.', 'EMPTY_ORDER');
@@ -68,19 +97,28 @@ function normalizeItems(rawItems) {
     throw httpError(400, `An order can contain at most ${MAX_ITEMS} different products.`, 'TOO_MANY_ITEMS');
   }
 
+  // Lines are merged per product AND per variant selection, so the same
+  // product in two colours stays two separate lines.
   const merged = new Map();
   for (const raw of rawItems) {
     const productId = String(raw?.productId || '').trim();
     const quantity = Number(raw?.quantity);
+    const variant = normalizeVariant(raw?.variant);
     if (!productId) {
       throw httpError(400, 'Each order item needs a product.', 'INVALID_ITEM');
     }
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
       throw httpError(400, `Quantity must be a whole number between 1 and ${MAX_QUANTITY}.`, 'INVALID_QUANTITY');
     }
-    merged.set(productId, (merged.get(productId) || 0) + quantity);
+    const key = `${productId}|${variantSignature(variant)}`;
+    const existing = merged.get(key);
+    if (existing) {
+      existing.quantity += quantity;
+    } else {
+      merged.set(key, { productId, quantity, variant });
+    }
   }
-  return [...merged.entries()].map(([productId, quantity]) => ({ productId, quantity }));
+  return [...merged.values()];
 }
 
 function normalizeDelivery(rawDelivery) {
@@ -107,6 +145,35 @@ function validateDelivery(delivery) {
   if (missing.length) {
     throw httpError(400, `Please provide your delivery ${missing.join(', ')}.`, 'INVALID_DELIVERY');
   }
+}
+
+// Resolves a client-supplied variant selection against the catalogue's
+// declared options and sums the per-option price deltas. Unknown groups or
+// options are rejected — the client can never invent a price.
+function variantPricing(product, variant) {
+  if (!variant) return { deltaPesewas: 0, label: null };
+  const groups = Array.isArray(product.variations) ? product.variations : [];
+  let deltaPesewas = 0;
+  const parts = [];
+
+  for (const [group, optionLabel] of Object.entries(variant)) {
+    const variation = groups.find((entry) => entry && entry.name === group);
+    const option = variation?.options?.find(
+      (entry) => (typeof entry === 'string' ? entry : entry?.label) === optionLabel
+    );
+    if (!option) {
+      throw httpError(
+        400,
+        `The selected ${group} option is not available for ${product.name}.`,
+        'INVALID_VARIANT',
+        { productId: product.id }
+      );
+    }
+    deltaPesewas += typeof option === 'object' && option ? Number(option.priceDeltaPesewas) || 0 : 0;
+    parts.push(`${group}: ${optionLabel}`);
+  }
+
+  return { deltaPesewas, label: parts.length ? parts.join(' · ') : null };
 }
 
 function buildQuote(items, deliveryMethod) {
@@ -139,6 +206,13 @@ function buildQuote(items, deliveryMethod) {
       });
     }
 
+    const variantInfo = variantPricing(product, item.variant);
+    const unitPricePesewas = Math.max(0, product.pricePesewas + variantInfo.deltaPesewas);
+    const originalPricePesewas =
+      product.originalPricePesewas != null
+        ? Math.max(0, product.originalPricePesewas + variantInfo.deltaPesewas)
+        : null;
+
     const business = getBusiness(product.businessId);
     lines.push({
       productId: product.id,
@@ -149,9 +223,10 @@ function buildQuote(items, deliveryMethod) {
       businessPhone: business?.phone || '',
       pickupLocation: business?.pickupLocation || '',
       quantity: item.quantity,
-      unitPricePesewas: product.pricePesewas,
-      originalPricePesewas: product.originalPricePesewas,
-      lineTotalPesewas: product.pricePesewas * item.quantity,
+      variant: variantInfo.label,
+      unitPricePesewas,
+      originalPricePesewas,
+      lineTotalPesewas: unitPricePesewas * item.quantity,
       availableStock: product.stock,
     });
   }
@@ -180,6 +255,7 @@ function publicQuote(quote, deliveryMethod) {
       businessPhone: line.businessPhone,
       pickupLocation: line.pickupLocation,
       quantity: line.quantity,
+      variant: line.variant || null,
       unitPrice: toGhs(line.unitPricePesewas),
       originalUnitPrice: line.originalPricePesewas ? toGhs(line.originalPricePesewas) : null,
       lineTotal: toGhs(line.lineTotalPesewas),
@@ -211,6 +287,7 @@ export function publicOrder(order) {
       businessId: item.businessId,
       businessName: item.businessName,
       quantity: item.quantity,
+      variant: item.variant || null,
       unitPrice: toGhs(item.unitPricePesewas),
       lineTotal: toGhs(item.lineTotalPesewas),
     })),
@@ -321,6 +398,7 @@ export async function createOrder(req, res) {
         businessId: line.businessId,
         businessName: line.businessName,
         quantity: line.quantity,
+        variant: line.variant || null,
         unitPricePesewas: line.unitPricePesewas,
         lineTotalPesewas: line.lineTotalPesewas,
       })),

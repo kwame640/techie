@@ -5,6 +5,8 @@ export interface OrderLineView {
   businessId: string;
   businessName: string;
   quantity: number;
+  /** Selected options summary, e.g. "Size: M · Colour: Black". */
+  variant?: string | null;
   unitPrice: number;
   lineTotal: number;
 }

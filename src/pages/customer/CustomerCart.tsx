@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Minus, Plus, ShoppingBag, Trash2, ShieldCheck } from 'lucide-react';
-import { useShop } from '../../context/ShopContext';
+import { useShop, cartItemKey } from '../../context/ShopContext';
 import { formatGhc } from '../../lib/utils';
 
 export const CustomerCart = () => {
@@ -42,7 +42,7 @@ export const CustomerCart = () => {
           <div className="mt-6 grid lg:grid-cols-[1fr_340px] gap-6 items-start">
             <section className="bg-white border border-[#eee5df] rounded-2xl divide-y divide-[#f1ebe7]">
               {cart.map((item) => (
-                <div key={item.product.id} className="p-4 sm:p-5 flex gap-3 sm:gap-4">
+                <div key={cartItemKey(item)} className="p-4 sm:p-5 flex gap-3 sm:gap-4">
                   <Link to={`/product/${item.product.id}`} className="shrink-0">
                     <img
                       src={item.product.image}
@@ -61,6 +61,12 @@ export const CustomerCart = () => {
                       {item.product.category}
                       {item.selectedColor ? ` · ${item.selectedColor}` : ''}
                       {item.selectedSize ? ` · ${item.selectedSize}` : ''}
+                      {item.selectedOptions
+                        ? Object.entries(item.selectedOptions)
+                            .filter(([group]) => !/colou?r|^size$/i.test(group))
+                            .map(([group, option]) => ` · ${group}: ${option}`)
+                            .join('')
+                        : ''}
                     </p>
                     <p className="text-sm font-bold text-[#6f3d27] mt-1.5">
                       {formatGhc(item.product.price)}
@@ -69,7 +75,7 @@ export const CustomerCart = () => {
                     <div className="mt-3 flex items-center justify-between gap-3">
                       <div className="inline-flex items-center rounded-lg border border-[#e7ddd7]">
                         <button
-                          onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                          onClick={() => updateQuantity(cartItemKey(item), item.quantity - 1)}
                           aria-label="Decrease quantity"
                           className="w-9 h-9 flex items-center justify-center text-[#806e64] hover:text-[#6f3d27]"
                         >
@@ -77,7 +83,7 @@ export const CustomerCart = () => {
                         </button>
                         <span className="w-8 text-center text-sm font-semibold">{item.quantity}</span>
                         <button
-                          onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                          onClick={() => updateQuantity(cartItemKey(item), item.quantity + 1)}
                           aria-label="Increase quantity"
                           disabled={item.quantity >= 99}
                           className="w-9 h-9 flex items-center justify-center text-[#806e64] hover:text-[#6f3d27] disabled:opacity-40"
@@ -86,7 +92,7 @@ export const CustomerCart = () => {
                         </button>
                       </div>
                       <button
-                        onClick={() => removeFromCart(item.product.id)}
+                        onClick={() => removeFromCart(cartItemKey(item))}
                         className="inline-flex items-center gap-1 text-xs font-medium text-[#a08b80] hover:text-red-600 transition"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Remove

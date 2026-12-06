@@ -691,7 +691,12 @@ export const sampleProducts: Product[] = [
     stock: 120,
     sku: 'AE-PA-005',
     variations: [
-      { name: 'Model', options: ['iPhone 13', 'iPhone 14', 'iPhone 15', 'iPhone 16', 'iPhone 17 Pro Max'] },
+      { name: 'Model', options: [
+        'iPhone 13', 'iPhone 14',
+        { label: 'iPhone 15', priceDelta: 5 },
+        { label: 'iPhone 16', priceDelta: 10 },
+        { label: 'iPhone 17 Pro Max', priceDelta: 20 },
+      ] },
       { name: 'Colour', options: ['Black', 'Blue', 'Pink', 'Clear'] },
     ],
     weight: 0.05,
@@ -798,7 +803,7 @@ export const sampleProducts: Product[] = [
     stock: 22,
     sku: 'AE-HK-004',
     variations: [
-      { name: 'Set', options: ['3 pieces', '5 pieces'] },
+      { name: 'Set', options: ['3 pieces', { label: '5 pieces', priceDelta: 50 }] },
     ],
     weight: 1,
     status: 'active',

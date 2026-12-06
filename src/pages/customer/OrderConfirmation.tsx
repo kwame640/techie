@@ -393,6 +393,9 @@ export const OrderConfirmation = () => {
                       {item.name}
                     </Link>
                     <p className="text-xs text-[#927f74] mt-1">{item.businessName}</p>
+                    {item.variant && (
+                      <p className="text-xs text-[#6f3d27] mt-0.5 font-medium">{item.variant}</p>
+                    )}
                     <p className="text-xs text-[#927f74] mt-0.5">
                       {formatGhs(item.unitPrice)} × {item.quantity}
                     </p>

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T07:38:09.875Z",
+  "generatedAt": "2026-12-06T22:26:49.343Z",
   "currency": "GHS",
   "delivery": {
     "homePesewas": 3000,
@@ -85,6 +85,7 @@
       "sku": "SG-A54-128",
       "pricePesewas": 250000,
       "originalPricePesewas": 280000,
+      "variations": [],
       "stock": 15,
       "status": "active"
     },
@@ -102,6 +103,7 @@
       "sku": "HP-15-I5",
       "pricePesewas": 550000,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 8,
       "status": "active"
     },
@@ -119,6 +121,54 @@
       "sku": "AF-MAXI-001",
       "pricePesewas": 28000,
       "originalPricePesewas": 35000,
+      "variations": [
+        {
+          "name": "Size",
+          "options": [
+            {
+              "label": "S",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "M",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "L",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XL",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XXL",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        },
+        {
+          "name": "Color",
+          "options": [
+            {
+              "label": "Red",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Blue",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Green",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Yellow",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 25,
       "status": "active"
     },
@@ -136,6 +186,29 @@
       "sku": "KT-MEN-001",
       "pricePesewas": 45000,
       "originalPricePesewas": null,
+      "variations": [
+        {
+          "name": "Size",
+          "options": [
+            {
+              "label": "S",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "M",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "L",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XL",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 18,
       "status": "active"
     },
@@ -153,6 +226,7 @@
       "sku": "PL-001",
       "pricePesewas": 2500,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -170,6 +244,7 @@
       "sku": "TM-ORG-001",
       "pricePesewas": 1500,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 100,
       "status": "active"
     },
@@ -187,6 +262,7 @@
       "sku": "WB-EAR-001",
       "pricePesewas": 28000,
       "originalPricePesewas": 35000,
+      "variations": [],
       "stock": 30,
       "status": "active"
     },
@@ -204,6 +280,7 @@
       "sku": "VC-SER-030",
       "pricePesewas": 18000,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 40,
       "status": "active"
     },
@@ -224,6 +301,46 @@
       "sku": "AE-WF-001",
       "pricePesewas": 8742,
       "originalPricePesewas": 29140,
+      "variations": [
+        {
+          "name": "Size",
+          "options": [
+            {
+              "label": "S",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "M",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "L",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XL",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        },
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Red",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "White",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 32,
       "status": "active"
     },
@@ -244,6 +361,50 @@
       "sku": "AE-WF-002",
       "pricePesewas": 10051,
       "originalPricePesewas": 31409,
+      "variations": [
+        {
+          "name": "Size",
+          "options": [
+            {
+              "label": "S",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "M",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "L",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XL",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XXL",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        },
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Grey",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Navy",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 40,
       "status": "active"
     },
@@ -264,6 +425,46 @@
       "sku": "AE-WF-003",
       "pricePesewas": 12709,
       "originalPricePesewas": 36311,
+      "variations": [
+        {
+          "name": "Size",
+          "options": [
+            {
+              "label": "S",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "M",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "L",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XL",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        },
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Burgundy",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Khaki",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 25,
       "status": "active"
     },
@@ -284,6 +485,46 @@
       "sku": "AE-WF-004",
       "pricePesewas": 7068,
       "originalPricePesewas": 26178,
+      "variations": [
+        {
+          "name": "Size",
+          "options": [
+            {
+              "label": "S",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "M",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "L",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XL",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        },
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Beige",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Green",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 48,
       "status": "active"
     },
@@ -304,6 +545,42 @@
       "sku": "AE-WF-005",
       "pricePesewas": 13838,
       "originalPricePesewas": 38439,
+      "variations": [
+        {
+          "name": "Size",
+          "options": [
+            {
+              "label": "S",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "M",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "L",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "XL",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        },
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Pink",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 18,
       "status": "active"
     },
@@ -324,6 +601,25 @@
       "sku": "AE-WF-006",
       "pricePesewas": 15300,
       "originalPricePesewas": 51000,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Gold",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Silver",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 12,
       "status": "active"
     },
@@ -344,6 +640,21 @@
       "sku": "AE-PA-001",
       "pricePesewas": 22708,
       "originalPricePesewas": 48315,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "White",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 26,
       "status": "active"
     },
@@ -364,6 +675,21 @@
       "sku": "AE-PA-002",
       "pricePesewas": 12435,
       "originalPricePesewas": 40113,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "White",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 35,
       "status": "active"
     },
@@ -384,6 +710,25 @@
       "sku": "AE-PA-003",
       "pricePesewas": 8800,
       "originalPricePesewas": 17255,
+      "variations": [
+        {
+          "name": "Plug",
+          "options": [
+            {
+              "label": "UK",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "EU",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "US",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 60,
       "status": "active"
     },
@@ -404,6 +749,21 @@
       "sku": "AE-PA-004",
       "pricePesewas": 9100,
       "originalPricePesewas": 17843,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Grey",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 44,
       "status": "active"
     },
@@ -424,6 +784,54 @@
       "sku": "AE-PA-005",
       "pricePesewas": 1700,
       "originalPricePesewas": 2125,
+      "variations": [
+        {
+          "name": "Model",
+          "options": [
+            {
+              "label": "iPhone 13",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "iPhone 14",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "iPhone 15",
+              "priceDeltaPesewas": 500
+            },
+            {
+              "label": "iPhone 16",
+              "priceDeltaPesewas": 1000
+            },
+            {
+              "label": "iPhone 17 Pro Max",
+              "priceDeltaPesewas": 2000
+            }
+          ]
+        },
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Blue",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Pink",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Clear",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 120,
       "status": "active"
     },
@@ -444,6 +852,21 @@
       "sku": "AE-PA-006",
       "pricePesewas": 22000,
       "originalPricePesewas": 32836,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "White",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 14,
       "status": "active"
     },
@@ -464,6 +887,25 @@
       "sku": "AE-HK-001",
       "pricePesewas": 31328,
       "originalPricePesewas": null,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Khaki",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "Grey",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 20,
       "status": "active"
     },
@@ -484,6 +926,17 @@
       "sku": "AE-HK-002",
       "pricePesewas": 22600,
       "originalPricePesewas": null,
+      "variations": [
+        {
+          "name": "Set",
+          "options": [
+            {
+              "label": "5 pieces",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 24,
       "status": "active"
     },
@@ -504,6 +957,17 @@
       "sku": "AE-HK-003",
       "pricePesewas": 31722,
       "originalPricePesewas": null,
+      "variations": [
+        {
+          "name": "Set",
+          "options": [
+            {
+              "label": "9 pieces",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 16,
       "status": "active"
     },
@@ -524,6 +988,21 @@
       "sku": "AE-HK-004",
       "pricePesewas": 13913,
       "originalPricePesewas": null,
+      "variations": [
+        {
+          "name": "Set",
+          "options": [
+            {
+              "label": "3 pieces",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "5 pieces",
+              "priceDeltaPesewas": 5000
+            }
+          ]
+        }
+      ],
       "stock": 22,
       "status": "active"
     },
@@ -544,6 +1023,25 @@
       "sku": "AE-HK-005",
       "pricePesewas": 4016,
       "originalPricePesewas": 9795,
+      "variations": [
+        {
+          "name": "Set",
+          "options": [
+            {
+              "label": "3 pieces",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "4 pieces",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "5 pieces",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 30,
       "status": "active"
     },
@@ -564,6 +1062,21 @@
       "sku": "AE-HK-006",
       "pricePesewas": 16400,
       "originalPricePesewas": 32800,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0
+            },
+            {
+              "label": "White",
+              "priceDeltaPesewas": 0
+            }
+          ]
+        }
+      ],
       "stock": 18,
       "status": "active"
     },
@@ -581,6 +1094,7 @@
       "sku": "JM-EL-001",
       "pricePesewas": 98000,
       "originalPricePesewas": 125000,
+      "variations": [],
       "stock": 18,
       "status": "active"
     },
@@ -598,6 +1112,7 @@
       "sku": "AE-EL-001",
       "pricePesewas": 390000,
       "originalPricePesewas": 480000,
+      "variations": [],
       "stock": 7,
       "status": "active"
     },
@@ -615,6 +1130,7 @@
       "sku": "JM-EL-002",
       "pricePesewas": 52000,
       "originalPricePesewas": 65000,
+      "variations": [],
       "stock": 26,
       "status": "active"
     },
@@ -632,6 +1148,7 @@
       "sku": "AE-EL-002",
       "pricePesewas": 16000,
       "originalPricePesewas": 22000,
+      "variations": [],
       "stock": 40,
       "status": "active"
     },
@@ -649,6 +1166,7 @@
       "sku": "JM-CT-001",
       "pricePesewas": 390000,
       "originalPricePesewas": 460000,
+      "variations": [],
       "stock": 9,
       "status": "active"
     },
@@ -666,6 +1184,7 @@
       "sku": "AE-CT-001",
       "pricePesewas": 165000,
       "originalPricePesewas": 210000,
+      "variations": [],
       "stock": 12,
       "status": "active"
     },
@@ -683,6 +1202,7 @@
       "sku": "JM-CT-002",
       "pricePesewas": 99000,
       "originalPricePesewas": 135000,
+      "variations": [],
       "stock": 15,
       "status": "active"
     },
@@ -700,6 +1220,7 @@
       "sku": "AE-CT-002",
       "pricePesewas": 59000,
       "originalPricePesewas": 78000,
+      "variations": [],
       "stock": 30,
       "status": "active"
     },
@@ -719,6 +1240,7 @@
       "sku": "",
       "pricePesewas": 19999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -737,6 +1259,7 @@
       "sku": "",
       "pricePesewas": 29999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -755,6 +1278,7 @@
       "sku": "",
       "pricePesewas": 14999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -773,6 +1297,7 @@
       "sku": "",
       "pricePesewas": 12999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -791,6 +1316,7 @@
       "sku": "",
       "pricePesewas": 8999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -809,6 +1335,7 @@
       "sku": "",
       "pricePesewas": 5999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -827,6 +1354,7 @@
       "sku": "",
       "pricePesewas": 4999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -845,6 +1373,7 @@
       "sku": "",
       "pricePesewas": 17999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -863,6 +1392,7 @@
       "sku": "",
       "pricePesewas": 7999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -881,6 +1411,7 @@
       "sku": "",
       "pricePesewas": 3999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -899,6 +1430,7 @@
       "sku": "",
       "pricePesewas": 8999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     },
@@ -917,6 +1449,7 @@
       "sku": "",
       "pricePesewas": 6999,
       "originalPricePesewas": null,
+      "variations": [],
       "stock": 50,
       "status": "active"
     }

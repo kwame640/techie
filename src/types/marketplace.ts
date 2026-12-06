@@ -101,9 +101,15 @@ export interface Product {
   updatedAt: Date;
 }
 
+export interface ProductVariationOption {
+  label: string;
+  /** Added to the product's selling price when this option is chosen (GHS). */
+  priceDelta?: number;
+}
+
 export interface ProductVariation {
   name: string;
-  options: string[];
+  options: (string | ProductVariationOption)[];
 }
 
 export interface Order {

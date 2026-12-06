@@ -62,6 +62,17 @@ function toCatalogProduct(product, businessId, stock) {
     ? product.images
     : [product.image || ''];
 
+  const variations = Array.isArray(product.variations)
+    ? product.variations.map((variation) => ({
+        name: variation.name,
+        options: (variation.options || []).map((option) =>
+          typeof option === 'string'
+            ? { label: option, priceDeltaPesewas: 0 }
+            : { label: option.label, priceDeltaPesewas: money(option.priceDelta || 0) }
+        ),
+      }))
+    : [];
+
   return {
     id: product.id,
     businessId,
@@ -74,6 +85,7 @@ function toCatalogProduct(product, businessId, stock) {
     sku: product.sku || '',
     pricePesewas: money(selling),
     originalPricePesewas: hasDiscount ? money(basePrice) : null,
+    variations,
     stock: Math.max(0, Math.floor(Number(stock) || 0)),
     status: product.status || 'active',
   };

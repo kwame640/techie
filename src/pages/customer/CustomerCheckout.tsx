@@ -116,12 +116,33 @@ export const CustomerCheckout = () => {
   const requestedQty = Number(searchParams.get('qty') || '1');
   const buyNowQuantity = Number.isInteger(requestedQty) && requestedQty > 0 ? Math.min(requestedQty, 99) : 1;
 
+  // Buy Now links can carry the chosen variant as ?variant={"Size":"M",...}
+  const buyNowVariant = useMemo(() => {
+    const raw = searchParams.get('variant');
+    if (!raw) return undefined;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+      const clean: Record<string, string> = {};
+      for (const [group, option] of Object.entries(parsed)) {
+        if (typeof option === 'string' && group && option) clean[group] = option;
+      }
+      return Object.keys(clean).length ? clean : undefined;
+    } catch {
+      return undefined;
+    }
+  }, [searchParams]);
+
   const checkoutItems = useMemo(
     () =>
       buyNowProductId
-        ? [{ productId: buyNowProductId, quantity: buyNowQuantity }]
-        : cart.map((item) => ({ productId: item.product.id, quantity: item.quantity })),
-    [buyNowProductId, buyNowQuantity, cart]
+        ? [{ productId: buyNowProductId, quantity: buyNowQuantity, variant: buyNowVariant }]
+        : cart.map((item) => ({
+            productId: item.product.id,
+            quantity: item.quantity,
+            variant: item.selectedOptions,
+          })),
+    [buyNowProductId, buyNowQuantity, buyNowVariant, cart]
   );
   const itemsKey = JSON.stringify(checkoutItems);
 
@@ -646,7 +667,7 @@ export const CustomerCheckout = () => {
               <>
                 <div className="space-y-4">
                   {quote.lines.map((line) => (
-                    <div key={line.productId} className="flex gap-3">
+                    <div key={`${line.productId}::${line.variant || ''}`} className="flex gap-3">
                       <img
                         src={line.image}
                         alt={line.name}
@@ -657,6 +678,9 @@ export const CustomerCheckout = () => {
                           {line.name}
                         </Link>
                         <p className="text-xs text-[#927f74] mt-0.5">{line.businessName}</p>
+                        {line.variant && (
+                          <p className="text-xs text-[#6f3d27] mt-0.5 font-medium">{line.variant}</p>
+                        )}
                         <p className="text-xs text-[#927f74] mt-0.5">
                           {formatGhs(line.unitPrice)} × {line.quantity}
                         </p>

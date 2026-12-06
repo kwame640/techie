@@ -5,10 +5,30 @@ import {
   Plus, Minus, Heart, ChevronLeft, ChevronRight, ArrowLeft,
 } from 'lucide-react';
 import { sampleProducts, sampleBusinesses } from '../../data/marketplaceData';
+import type { ProductVariationOption } from '../../types/marketplace';
 import { products as shopCatalog } from '../../data/products';
 import { useShop } from '../../context/ShopContext';
 import type { Product as ShopProduct } from '../../types';
 import type { Business as MarketplaceBusiness, Product as MarketplaceProduct } from '../../types/marketplace';
+
+const optionLabel = (option: string | ProductVariationOption) =>
+  typeof option === 'string' ? option : option.label;
+
+const optionDelta = (option: string | ProductVariationOption) =>
+  typeof option === 'object' && option ? Number(option.priceDelta) || 0 : 0;
+
+const COLOR_HEX: Record<string, string> = {
+  black: '#1c1917', white: '#ffffff', red: '#dc2626', blue: '#2563eb',
+  green: '#16a34a', pink: '#ec4899', grey: '#6b7280', gray: '#6b7280',
+  beige: '#d6c3a5', khaki: '#c3b091', navy: '#1e3a8a', burgundy: '#7f1d3d',
+  gold: '#d4af37', silver: '#c0c0c0', clear: '#e5e7eb', brown: '#92400e',
+  orange: '#ea580c', purple: '#9333ea', yellow: '#eab308', multicolor: '#a855f7',
+};
+
+const colorHex = (name: string) => COLOR_HEX[name.trim().toLowerCase()] || '#d6d3d1';
+
+const isColorGroup = (name: string) => /colou?r/i.test(name);
+const isSizeGroup = (name: string) => /^size$/i.test(name.trim());
 
 export const ProductPage = () => {
   const { productId } = useParams<{ productId: string }>();
@@ -17,6 +37,7 @@ export const ProductPage = () => {
   const [quantity, setQuantity] = useState(1);
   const [activeImage, setActiveImage] = useState(0);
   const [justAdded, setJustAdded] = useState(false);
+  const [pickedOptions, setPickedOptions] = useState<Record<string, string>>({});
   const addedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -80,6 +101,24 @@ export const ProductPage = () => {
       : sampleBusinesses.find(b => b.id === product.businessId)
     : undefined;
 
+  // Variation selection: defaults to the first option of each group; the
+  // customer's picks override them. Selection is "Group Name -> option label".
+  const variations = product?.variations || [];
+  const selection: Record<string, string> = {};
+  for (const variation of variations) {
+    const picked = pickedOptions[variation.name];
+    selection[variation.name] =
+      picked && variation.options.some((o) => optionLabel(o) === picked)
+        ? picked
+        : optionLabel(variation.options[0]);
+  }
+  const hasVariations = variations.length > 0;
+
+  const variantDelta = variations.reduce((sum, variation) => {
+    const chosen = variation.options.find((o) => optionLabel(o) === selection[variation.name]);
+    return sum + (chosen ? optionDelta(chosen) : 0);
+  }, 0);
+
   if (!product || !business) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -92,34 +131,46 @@ export const ProductPage = () => {
   }
 
   const hasDiscount = Boolean(product.discountPrice && product.discountPrice < product.price);
-  const price = hasDiscount && product.discountPrice ? product.discountPrice : product.price;
+  const price = (hasDiscount && product.discountPrice ? product.discountPrice : product.price) + variantDelta;
+  const compareAtPrice = hasDiscount ? product.price + variantDelta : undefined;
+
+  const colorGroup = variations.find((v) => isColorGroup(v.name));
+  const sizeGroup = variations.find((v) => isSizeGroup(v.name));
+  const selectedColor = colorGroup ? selection[colorGroup.name] : undefined;
+  const selectedSize = sizeGroup ? selection[sizeGroup.name] : undefined;
 
   const shopProduct: ShopProduct = {
     id: product.id,
     name: product.name,
     description: product.description,
     price,
-    originalPrice: hasDiscount ? product.price : undefined,
+    originalPrice: compareAtPrice,
     image: product.images?.[0] || '/products/placeholder.svg',
     images: product.images || [],
     category: product.category,
     rating: product.rating,
     reviews: product.reviewCount,
-    colors: [],
-    sizes: [],
+    colors: colorGroup ? colorGroup.options.map(optionLabel) : [],
+    sizes: sizeGroup ? sizeGroup.options.map(optionLabel) : [],
     inStock: product.stock > 0,
-    discount: hasDiscount
-      ? Math.round(((product.price - price) / product.price) * 100)
+    discount: compareAtPrice
+      ? Math.round(((compareAtPrice - price) / compareAtPrice) * 100)
       : undefined,
   };
 
-  const discount = hasDiscount
-    ? Math.round(((product.price - price) / product.price) * 100)
+  const discount = compareAtPrice
+    ? Math.round(((compareAtPrice - price) / compareAtPrice) * 100)
     : 0;
   const availableQty = product.stock > 0 ? product.stock : 0;
 
   const handleAddToCart = () => {
-    addToCart(shopProduct, quantity);
+    addToCart(
+      shopProduct,
+      quantity,
+      selectedColor,
+      selectedSize,
+      hasVariations ? selection : undefined
+    );
     setJustAdded(true);
     if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
     addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1600);
@@ -127,7 +178,10 @@ export const ProductPage = () => {
 
   const handleBuyNow = () => {
     // Buy Now skips the cart and prices this exact product + quantity at checkout.
-    navigate(`/customer/checkout?productId=${encodeURIComponent(product.id)}&qty=${quantity}`);
+    const variantParam = hasVariations
+      ? `&variant=${encodeURIComponent(JSON.stringify(selection))}`
+      : '';
+    navigate(`/customer/checkout?productId=${encodeURIComponent(product.id)}&qty=${quantity}${variantParam}`);
   };
 
   const handleWishlist = () => {
@@ -246,9 +300,9 @@ export const ProductPage = () => {
 
             <div className="flex items-center gap-3 mb-6">
               <span className="text-3xl font-bold text-primary">GH₵{price.toLocaleString()}</span>
-              {hasDiscount && (
+              {compareAtPrice && compareAtPrice > price && (
                 <>
-                  <span className="text-xl text-text-light line-through">GH₵{product.price.toLocaleString()}</span>
+                  <span className="text-xl text-text-light line-through">GH₵{compareAtPrice.toLocaleString()}</span>
                   <span className="text-sm bg-green-100 text-green-700 px-3 py-1 rounded-full font-semibold">
                     Save {discount}%
                   </span>
@@ -257,6 +311,71 @@ export const ProductPage = () => {
             </div>
 
             <p className="text-text-light mb-6 leading-relaxed">{product.description}</p>
+
+            {/* Variant picker — colour swatches and size/option pills with
+                per-option price adjustments */}
+            {hasVariations && (
+              <div className="mb-6 space-y-4">
+                {variations.map((variation) => {
+                  const colorish = isColorGroup(variation.name);
+                  return (
+                    <div key={variation.name}>
+                      <div className="flex items-baseline justify-between mb-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-text-light">
+                          {variation.name}
+                        </p>
+                        <p className="text-xs font-medium text-primary">
+                          {selection[variation.name]}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {variation.options.map((option) => {
+                          const label = optionLabel(option);
+                          const delta = optionDelta(option);
+                          const active = selection[variation.name] === label;
+                          return (
+                            <button
+                              key={label}
+                              type="button"
+                              onClick={() =>
+                                setPickedOptions((current) => ({
+                                  ...current,
+                                  [variation.name]: label,
+                                }))
+                              }
+                              aria-pressed={active}
+                              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition ${
+                                active
+                                  ? 'border-primary bg-primary/5 text-primary ring-1 ring-primary/30'
+                                  : 'border-[#e7ddd7] bg-white text-[#4e362a] hover:border-primary/50'
+                              }`}
+                            >
+                              {colorish && (
+                                <span
+                                  className="h-4 w-4 rounded-full border border-black/10 flex-shrink-0"
+                                  style={{ backgroundColor: colorHex(label) }}
+                                />
+                              )}
+                              <span>{label}</span>
+                              {delta > 0 && (
+                                <span className={`text-[11px] font-semibold ${active ? 'text-primary' : 'text-[#9a887d]'}`}>
+                                  +GH₵{delta.toLocaleString()}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+                {variantDelta > 0 && (
+                  <p className="text-xs text-[#806e64]">
+                    Selected options add <span className="font-semibold text-primary">GH₵{variantDelta.toLocaleString()}</span> to this item.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Quantity Selector */}
             <div className="flex items-center gap-4 mb-6">
