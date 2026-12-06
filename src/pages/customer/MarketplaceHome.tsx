@@ -69,6 +69,13 @@ const footerLinks = {
 const PRODUCT_GRID =
   'grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
 
+const HOMEPAGE_CATEGORY_RAILS = [
+  'Electronics',
+  'Home & Kitchen',
+  'Phones & Accessories',
+  'Computer & Technology',
+] as const;
+
 function shuffle<T>(arr: T[], seed = 1): T[] {
   const a = arr.slice();
   let s = seed;
@@ -208,6 +215,15 @@ export const MarketplaceHome = () => {
   );
   const deals = useMemo(
     () => allCompact.filter((p) => p.originalPrice != null || p.discountPercent != null).slice(0, 18),
+    [allCompact]
+  );
+
+  const categoryRails = useMemo(
+    () =>
+      HOMEPAGE_CATEGORY_RAILS.map((category) => ({
+        category,
+        products: allCompact.filter((p) => p.category === category).slice(0, 8),
+      })).filter((rail) => rail.products.length > 0),
     [allCompact]
   );
 
@@ -527,6 +543,24 @@ export const MarketplaceHome = () => {
             ))}
           </div>
         </section>
+
+        {/* Category rails — structured so a live Jumia/AliExpress feed can replace this source later */}
+        {categoryRails.map((rail) => (
+          <section key={rail.category} className="mb-8 sm:mb-10">
+            <SectionHeader
+              accent="Category"
+              title={rail.category}
+              subtitle="Top picks in this category, styled after Jumia & AliExpress listings"
+              viewHref={`/search?q=${encodeURIComponent(rail.category)}`}
+              viewLabel="View All"
+            />
+            <div className={PRODUCT_GRID}>
+              {rail.products.map((p) => (
+                <CompactProductCard key={`${rail.category}-${p.id}`} product={p} />
+              ))}
+            </div>
+          </section>
+        ))}
 
         {/* Today's Deals */}
         {deals.length > 0 && (

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-28T21:02:49.029Z",
+  "generatedAt": "2026-12-06T07:38:09.875Z",
   "currency": "GHS",
   "delivery": {
     "homePesewas": 3000,
@@ -565,6 +565,142 @@
       "pricePesewas": 16400,
       "originalPricePesewas": 32800,
       "stock": 18,
+      "status": "active"
+    },
+    {
+      "id": "prod-27",
+      "businessId": "biz-1",
+      "businessName": "Kofi Electronics",
+      "name": "Sony WH-1000XM5 Style Wireless Headphones",
+      "description": "Over-ear wireless headphones with active noise cancelling, plush ear cushions and up to 30 hours of battery life. Great for calls, music and travel.",
+      "category": "Electronics",
+      "image": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600&h=600&fit=crop",
+      "images": [
+        "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600&h=600&fit=crop"
+      ],
+      "sku": "JM-EL-001",
+      "pricePesewas": 98000,
+      "originalPricePesewas": 125000,
+      "stock": 18,
+      "status": "active"
+    },
+    {
+      "id": "prod-28",
+      "businessId": "biz-1",
+      "businessName": "Kofi Electronics",
+      "name": "55-inch 4K Smart Android TV",
+      "description": "55-inch UHD smart TV with Android TV, HDR10, built-in Wi-Fi and streaming apps. Wall-mountable design for living rooms and bedrooms.",
+      "category": "Electronics",
+      "image": "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=600&h=600&fit=crop",
+      "images": [
+        "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=600&h=600&fit=crop"
+      ],
+      "sku": "AE-EL-001",
+      "pricePesewas": 390000,
+      "originalPricePesewas": 480000,
+      "stock": 7,
+      "status": "active"
+    },
+    {
+      "id": "prod-29",
+      "businessId": "biz-1",
+      "businessName": "Kofi Electronics",
+      "name": "20W Bluetooth Portable Speaker",
+      "description": "Compact waterproof Bluetooth speaker with 20W stereo sound, 12-hour playtime and USB-C charging. Perfect for outdoor gatherings.",
+      "category": "Electronics",
+      "image": "https://images.unsplash.com/photo-1589492477829-5e65395b66cc?w=600&h=600&fit=crop",
+      "images": [
+        "https://images.unsplash.com/photo-1589492477829-5e65395b66cc?w=600&h=600&fit=crop"
+      ],
+      "sku": "JM-EL-002",
+      "pricePesewas": 52000,
+      "originalPricePesewas": 65000,
+      "stock": 26,
+      "status": "active"
+    },
+    {
+      "id": "prod-30",
+      "businessId": "biz-1",
+      "businessName": "Kofi Electronics",
+      "name": "10W Magnetic Wireless Charging Pad",
+      "description": "Slim wireless charging pad with magnetic alignment for compatible phones and earbuds. Fast 10W charging with anti-slip surface.",
+      "category": "Electronics",
+      "image": "https://images.unsplash.com/photo-1586816879360-004f5b0c51e5?w=600&h=600&fit=crop",
+      "images": [
+        "https://images.unsplash.com/photo-1586816879360-004f5b0c51e5?w=600&h=600&fit=crop"
+      ],
+      "sku": "AE-EL-002",
+      "pricePesewas": 16000,
+      "originalPricePesewas": 22000,
+      "stock": 40,
+      "status": "active"
+    },
+    {
+      "id": "prod-31",
+      "businessId": "biz-4",
+      "businessName": "Tech Haven Ghana",
+      "name": "Lenovo IdeaPad 3 15 Laptop",
+      "description": "15.6-inch laptop with Intel Core i5, 8GB RAM and 512GB SSD. Lightweight design for work, study and everyday browsing.",
+      "category": "Computer & Technology",
+      "image": "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=600&h=600&fit=crop",
+      "images": [
+        "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=600&h=600&fit=crop"
+      ],
+      "sku": "JM-CT-001",
+      "pricePesewas": 390000,
+      "originalPricePesewas": 460000,
+      "stock": 9,
+      "status": "active"
+    },
+    {
+      "id": "prod-32",
+      "businessId": "biz-4",
+      "businessName": "Tech Haven Ghana",
+      "name": "Dell 24-inch Full HD Monitor",
+      "description": "24-inch IPS monitor with Full HD resolution, slim bezels and tilt stand. Great for office work, study and home setups.",
+      "category": "Computer & Technology",
+      "image": "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=600&h=600&fit=crop",
+      "images": [
+        "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=600&h=600&fit=crop"
+      ],
+      "sku": "AE-CT-001",
+      "pricePesewas": 165000,
+      "originalPricePesewas": 210000,
+      "stock": 12,
+      "status": "active"
+    },
+    {
+      "id": "prod-33",
+      "businessId": "biz-4",
+      "businessName": "Tech Haven Ghana",
+      "name": "TP-Link Archer WiFi 6 Router",
+      "description": "Dual-band WiFi 6 router with gigabit ports, OFDMA and improved coverage for homes and small offices. Easy setup via app.",
+      "category": "Computer & Technology",
+      "image": "https://images.unsplash.com/photo-1519389950473-47ba0277781c?w=600&h=600&fit=crop",
+      "images": [
+        "https://images.unsplash.com/photo-1519389950473-47ba0277781c?w=600&h=600&fit=crop"
+      ],
+      "sku": "JM-CT-002",
+      "pricePesewas": 99000,
+      "originalPricePesewas": 135000,
+      "stock": 15,
+      "status": "active"
+    },
+    {
+      "id": "prod-34",
+      "businessId": "biz-4",
+      "businessName": "Tech Haven Ghana",
+      "name": "Logitech MK270 Wireless Keyboard & Mouse Combo",
+      "description": "Compact wireless keyboard and mouse combo with 2.4GHz USB receiver. Comfortable layout, quiet keys and long battery life.",
+      "category": "Computer & Technology",
+      "image": "https://images.unsplash.com/photo-1523170335258-f5ed11844a49?w=600&h=600&fit=crop",
+      "images": [
+        "https://images.unsplash.com/photo-1523170335258-f5ed11844a49?w=600&h=600&fit=crop"
+      ],
+      "sku": "AE-CT-002",
+      "pricePesewas": 59000,
+      "originalPricePesewas": 78000,
+      "stock": 30,
       "status": "active"
     },
     {
