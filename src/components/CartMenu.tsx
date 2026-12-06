@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Check, X, ShoppingBag } from 'lucide-react';
+import { X, ShoppingBag } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { formatGhc } from '../lib/utils';
 
@@ -29,11 +29,6 @@ export const CartMenu: React.FC = () => {
   const item = lastAdded;
   const itemTotal = item.product.price * item.quantity;
 
-  const goToCart = () => {
-    close();
-    navigate('/customer/cart');
-  };
-
   const goToCheckout = () => {
     close();
     navigate('/customer/checkout');
@@ -55,23 +50,15 @@ export const CartMenu: React.FC = () => {
           closing ? 'opacity-0 translate-y-4' : 'opacity-100 translate-y-0'
         }`}
       >
-        <div className="flex items-center justify-between px-5 py-4 bg-primary text-white">
-          <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center animate-cart-bounce">
-              <Check className="w-4 h-4 animate-check-pop" />
-            </span>
-            <span className="font-semibold">Added to Cart</span>
-          </div>
-          <button
-            onClick={close}
-            aria-label="Close"
-            className="p-1 rounded-lg hover:bg-white/20 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        <button
+          onClick={close}
+          aria-label="Close"
+          className="absolute top-3 right-3 p-1.5 rounded-lg bg-black/5 hover:bg-black/10 transition-colors z-10"
+        >
+          <X className="w-4 h-4 text-text-light" />
+        </button>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 pt-4">
           <div className="flex gap-3">
             <div className="w-16 h-16 rounded-xl overflow-hidden bg-accent-beige flex-shrink-0 animate-added-item">
               {item.product.image ? (
@@ -110,26 +97,11 @@ export const CartMenu: React.FC = () => {
             <span className="text-lg font-bold text-text">{formatGhc(cartTotal)}</span>
           </div>
 
-          <div className="flex gap-3">
-            <button
-              onClick={goToCart}
-              className="flex-1 bg-primary hover:bg-primary-light text-white py-3 rounded-xl text-sm font-semibold transition-colors"
-            >
-              Go to Cart
-            </button>
-            <button
-              onClick={goToCheckout}
-              className="flex-1 border border-primary text-primary hover:bg-primary hover:text-white py-3 rounded-xl text-sm font-semibold transition-colors"
-            >
-              Checkout
-            </button>
-          </div>
-
           <button
-            onClick={close}
-            className="w-full text-center text-xs font-medium text-text-light hover:text-primary py-1 transition-colors"
+            onClick={goToCheckout}
+            className="w-full bg-primary hover:bg-primary-light text-white py-3 rounded-xl text-sm font-semibold transition-colors"
           >
-            Continue shopping
+            Checkout
           </button>
         </div>
       </div>
