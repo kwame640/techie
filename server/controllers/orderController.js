@@ -9,7 +9,6 @@ import {
   createOrder as persistOrder,
   finalizePaidOrder,
   getOrderById,
-  getOrderByCheckoutId,
   findByIdempotencyKey,
   getOrderByReference,
   orderStoreInfo,
@@ -19,24 +18,23 @@ import {
   newOrderId,
 } from '../models/orderModel.js';
 import {
-  adminBachsSettings,
-  createCheckoutSession,
-  getBachsConfig,
-  isBachsConfigured,
-  normalizeCheckoutSession,
-  publicBachsSettings,
-  retrieveCheckoutSession,
-  toE164,
-  verifyBachsSignature,
-} from '../services/bachsService.js';
-import { randomBytes } from 'crypto';
+  adminPaystackSettings,
+  getPaystackConfig,
+  initializeTransaction,
+  isPaystackConfigured,
+  normalizePaystackTransaction,
+  publicPaystackSettings,
+  retrieveTransaction,
+  verifyPaystackWebhookSignature,
+} from '../services/paystackService.js';
+import { createHash, randomBytes } from 'crypto';
 
 const MAX_ITEMS = 20;
 const MAX_QUANTITY = 99;
 
 // A hosted checkout is reused while it is still open. A customer never needs
-// more than a handful of sessions for one order, and the reference must be
-// unique forever on Bachs' side.
+// more than a handful of transactions for one order, and the reference must be
+// unique forever on Paystack's side.
 const MAX_PAYMENT_ATTEMPTS = 5;
 const PAYMENT_LINK_MIN_INTERVAL_MS = 20 * 1000;
 const MAX_PROCESSED_EVENTS = 50;
@@ -264,12 +262,12 @@ export async function createOrder(req, res) {
       }
     }
 
-    if (!isBachsConfigured()) {
+    if (!isPaystackConfigured()) {
       throw httpError(
         503,
         'Card and mobile money payments are not set up yet. Please contact NKAY to complete this order.',
         'PAYMENTS_NOT_CONFIGURED',
-        { missing: getBachsConfig().missing }
+        { missing: getPaystackConfig().missing }
       );
     }
 
@@ -334,8 +332,8 @@ export async function createOrder(req, res) {
       idempotencyKey: idempotencyKey || null,
       paymentStatus: 'pending',
       orderStatus: 'new',
-      paymentChannel: 'bachs',
-      paymentProvider: 'bachs',
+      paymentChannel: 'paystack',
+      paymentProvider: 'paystack',
       paymentMethod: null,
       paymentPhone: null,
       paymentReference: null,
@@ -390,11 +388,11 @@ export async function listCustomerOrders(req, res) {
 }
 
 export function getPaymentSettings(_req, res) {
-  return res.json({ success: true, settings: publicBachsSettings() });
+  return res.json({ success: true, settings: publicPaystackSettings() });
 }
 
 export function getAdminPaymentSettings(_req, res) {
-  return res.json({ success: true, settings: adminBachsSettings() });
+  return res.json({ success: true, settings: adminPaystackSettings() });
 }
 
 function paymentReferenceMatches(order, reference) {
@@ -405,37 +403,8 @@ function paymentReferenceMatches(order, reference) {
   return Array.isArray(order.paymentReferences) && order.paymentReferences.includes(needle);
 }
 
-function paymentCheckoutIdMatches(order, checkoutId) {
-  const needle = String(checkoutId || '').trim();
-  if (!needle) return false;
-  if (needle === order.paymentCheckoutId) return true;
-  return Array.isArray(order.paymentCheckoutIds) && order.paymentCheckoutIds.includes(needle);
-}
-
 /**
- * Resolves the Bachs checkout id to query for this order. An id supplied by
- * the browser/webhook is only accepted when it belongs to this order, so one
- * customer can never trigger a lookup against another.
- */
-function resolveCheckoutId(order, suppliedCheckoutId) {
-  const supplied = String(suppliedCheckoutId || '').trim();
-  if (supplied) {
-    if (!paymentCheckoutIdMatches(order, supplied)) {
-      throw httpError(400, 'The checkout id does not match this order.', 'PAYMENT_CHECKOUT_MISMATCH');
-    }
-    return supplied;
-  }
-  return String(order.paymentCheckoutId || '').trim();
-}
-
-function pesewasFromAmount(value) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return null;
-  return Math.round(parsed * 100);
-}
-
-/**
- * Applies a Bachs-verified paid result to an order.
+ * Applies a Paystack-verified paid result to an order.
  *
  * The final "is it paid?" check, stock decrement and order write happen inside
  * one Firestore transaction (see finalizePaidOrder). Two webhooks or a webhook
@@ -443,9 +412,9 @@ function pesewasFromAmount(value) {
  * instances therefore serialise: one commits, the other sees
  * `paymentStatus: 'paid'` and leaves inventory alone.
  *
- * `verification` comes from the Bachs checkout-session API (or a verified
- * webhook when no checkout id exists), never from a browser redirect or query
- * string.
+ * `verification` comes from the Paystack transaction API (or a verified
+ * webhook when no transaction reference exists), never from a browser redirect
+ * or query string.
  */
 async function applyVerifiedPayment(orderId, verification, actor) {
   const current = await getOrderById(orderId);
@@ -462,25 +431,26 @@ async function applyVerifiedPayment(orderId, verification, actor) {
   const paidPesewas = Number.isFinite(verification.amountPesewas) ? verification.amountPesewas : null;
   const currency = String(verification.currency || '').toUpperCase();
   const expectedPesewas = Math.round(Number(current.totalPesewas) || 0);
-  const expectedCurrency = String(getBachsConfig().currency || current.currency || 'GHS').toUpperCase();
+  const expectedCurrency = String(getPaystackConfig().currency || current.currency || 'GHS').toUpperCase();
 
   const mismatchReason = (() => {
     if (!(paidPesewas > 0)) {
-      return 'Bachs confirmed a payment but did not return a valid amount. Please contact NKAY support — do not pay again.';
+      return 'Paystack confirmed a payment but did not return a valid amount. Please contact NKAY support — do not pay again.';
     }
     if (currency !== expectedCurrency) {
-      return `Bachs confirmed a payment in ${currency || 'an unknown currency'} instead of ${expectedCurrency}. Please contact NKAY support — do not pay again.`;
+      return `Paystack confirmed a payment in ${currency || 'an unknown currency'} instead of ${expectedCurrency}. Please contact NKAY support — do not pay again.`;
     }
     if (paidPesewas !== expectedPesewas) {
-      return `Bachs confirmed ${toGhs(paidPesewas)} but this order total is ${toGhs(expectedPesewas)}. Please contact NKAY support — do not pay again.`;
+      return `Paystack confirmed ${toGhs(paidPesewas)} but this order total is ${toGhs(expectedPesewas)}. Please contact NKAY support — do not pay again.`;
     }
     return '';
   })();
 
   const paymentDetails = {
-    paymentProvider: 'bachs',
-    paymentChannel: 'bachs',
-    paymentMethod: verification.paymentMethod || current.paymentMethod || 'bachs',
+    paymentProvider: 'paystack',
+    paymentChannel: 'paystack',
+    paymentMethod: verification.paymentMethod || current.paymentMethod || 'paystack',
+    paymentReference: verification.reference || current.paymentReference || null,
     paymentTransactionId: transactionId,
     paymentCheckoutId: verification.checkoutId || current.paymentCheckoutId || null,
     amountPaidPesewas: paidPesewas || null,
@@ -515,37 +485,53 @@ async function applyVerifiedPayment(orderId, verification, actor) {
 }
 
 /**
- * Re-queries Bachs and records the authoritative result for an order.
+ * Re-queries Paystack and records the authoritative result for an order.
  * Never trusts a redirect, a query string, or a webhook body on its own.
  */
-async function verifyPaymentForOrder(order, actor, { checkoutId } = {}) {
-  const resolvedCheckoutId = resolveCheckoutId(order, checkoutId);
-  if (!resolvedCheckoutId) {
+async function verifyPaymentForOrder(order, actor, { reference: suppliedReference } = {}) {
+  const provider = String(order.paymentProvider || '').toLowerCase();
+  if (provider && provider !== 'paystack') {
+    return {
+      order,
+      state: 'unavailable',
+      message: 'This order uses a previous payment provider and needs NKAY support to review it.',
+    };
+  }
+  if (!isPaystackConfigured()) {
+    return { order, state: 'unavailable', message: 'Paystack is not configured on this server.' };
+  }
+
+  const supplied = String(suppliedReference || '').trim();
+  if (supplied && !paymentReferenceMatches(order, supplied)) {
+    throw httpError(400, 'The payment reference does not match this order.', 'PAYMENT_REFERENCE_MISMATCH');
+  }
+  const reference = supplied || String(order.paymentReference || '').trim();
+  if (!reference) {
     return {
       order,
       state: 'pending',
-      message: 'This order has no checkout session yet. Start the payment again.',
+      message: 'This order has no Paystack transaction yet. Start the payment again.',
     };
   }
 
-  const lookup = await retrieveCheckoutSession(resolvedCheckoutId);
+  const lookup = await retrieveTransaction(reference);
 
   if (!lookup.ok) {
     if (lookup.reason === 'not_configured') {
-      return { order, state: 'unavailable', message: 'Bachs is not configured on this server.' };
+      return { order, state: 'unavailable', message: 'Paystack is not configured on this server.' };
     }
     if (lookup.reason === 'credentials') {
       return {
         order,
         state: 'unavailable',
-        message: 'Bachs rejected this server’s API key. Contact NKAY support with your order number.',
+        message: 'Paystack rejected this server’s secret key. Contact NKAY support with your order number.',
       };
     }
     if (lookup.reason === 'not_found') {
       return {
         order,
         state: 'pending',
-        message: 'Bachs has not registered this checkout session yet. We will keep checking.',
+        message: 'Paystack has not registered this transaction yet. We will keep checking.',
       };
     }
     // Network/provider trouble is temporary: keep the order exactly as it is
@@ -553,14 +539,14 @@ async function verifyPaymentForOrder(order, actor, { checkoutId } = {}) {
     return {
       order,
       state: 'unavailable',
-      message: 'We could not reach Bachs to confirm this payment yet. This page will keep checking.',
+      message: 'We could not reach Paystack to confirm this payment yet. This page will keep checking.',
     };
   }
 
-  const verification = normalizeCheckoutSession(lookup.session);
+  const verification = normalizePaystackTransaction(lookup.transaction);
 
-  if (verification.checkoutId && verification.checkoutId !== resolvedCheckoutId) {
-    const reason = 'Bachs returned payment details for a different checkout. Please contact NKAY support — do not pay again.';
+  if (verification.reference && verification.reference !== reference) {
+    const reason = 'Paystack returned payment details for a different transaction. Please contact NKAY support — do not pay again.';
     const updated = await updateOrder(order.id, {
       paymentStatus: 'attention',
       paymentCheckedAt: new Date().toISOString(),
@@ -569,8 +555,9 @@ async function verifyPaymentForOrder(order, actor, { checkoutId } = {}) {
     return { order: updated, state: 'attention', message: reason };
   }
 
-  if (verification.orderReference && !paymentReferenceMatches(order, verification.orderReference)) {
-    const reason = 'Bachs returned payment details that do not match this order. Please contact NKAY support — do not pay again.';
+  const metadataOrderId = String(verification.metadata?.order_id || '').trim();
+  if (metadataOrderId && metadataOrderId !== order.id) {
+    const reason = 'Paystack returned payment details that do not match this order. Please contact NKAY support — do not pay again.';
     const updated = await updateOrder(order.id, {
       paymentStatus: 'attention',
       paymentCheckedAt: new Date().toISOString(),
@@ -579,40 +566,34 @@ async function verifyPaymentForOrder(order, actor, { checkoutId } = {}) {
     return { order: updated, state: 'attention', message: reason };
   }
 
-  const withCheckout = { ...verification, checkoutId: resolvedCheckoutId };
+  const withVerification = {
+    ...verification,
+    checkoutId: order.paymentCheckoutId || null,
+  };
 
   if (verification.state === 'paid') {
-    return applyVerifiedPayment(order.id, withCheckout, actor);
+    return applyVerifiedPayment(order.id, withVerification, actor);
   }
 
   const nowIso = new Date().toISOString();
   const transactionDetails = {
-    paymentProvider: 'bachs',
-    paymentChannel: 'bachs',
-    paymentMethod: verification.paymentMethod || order.paymentMethod || 'bachs',
+    paymentProvider: 'paystack',
+    paymentChannel: 'paystack',
+    paymentMethod: verification.paymentMethod || order.paymentMethod || 'paystack',
     paymentTransactionId: verification.transactionId || order.paymentTransactionId || null,
-    paymentCheckoutId: resolvedCheckoutId,
+    paymentCheckoutId: order.paymentCheckoutId || null,
     paymentCheckedAt: nowIso,
   };
 
-  const expiresAt = verification.expiresAt
-    ? Date.parse(verification.expiresAt)
-    : order.paymentLinkExpiresAt
-      ? Date.parse(order.paymentLinkExpiresAt)
-      : 0;
-  const sessionExpired = Boolean(
-    expiresAt && expiresAt < Date.now() && verification.checkoutStatus === 'open'
-  );
-
-  if (verification.state === 'failed' || sessionExpired) {
+  if (verification.state === 'failed') {
     const reason = (() => {
-      if (verification.checkoutStatus === 'expired' || sessionExpired) {
-        return 'The secure checkout expired. You can start a new payment — you have not been charged.';
+      if (verification.providerStatus === 'abandoned') {
+        return 'The Paystack checkout was abandoned before payment completed. You can start a new payment — you have not been charged.';
       }
-      if (['cancelled', 'canceled'].includes(verification.checkoutStatus)) {
-        return 'The secure checkout was cancelled. You can start a new payment — you have not been charged.';
+      if (verification.providerStatus === 'reversed') {
+        return 'Paystack reported that this payment was reversed. Please contact NKAY support — do not pay again.';
       }
-      return 'The payment was not completed. You can try again — you have not been charged.';
+      return verification.resultText || 'The payment was not completed. You can try again — you have not been charged.';
     })();
     const updated = await updateOrder(order.id, {
       ...transactionDetails,
@@ -623,14 +604,14 @@ async function verifyPaymentForOrder(order, actor, { checkoutId } = {}) {
     return { order: updated, state: 'failed', message: reason };
   }
 
-  // Pending or an unrecognised result: Bachs has not reached a final state.
+  // Pending or an unrecognised result: Paystack has not reached a final state.
   // Record the check so the UI and reconciler can see progress without
   // changing the outcome.
   const updated = await updateOrder(order.id, transactionDetails);
   return {
     order: updated,
     state: 'pending',
-    message: 'Waiting for Bachs to confirm your payment.',
+    message: 'Waiting for Paystack to confirm your payment.',
   };
 }
 
@@ -654,27 +635,29 @@ export async function initiateOrderPayment(req, res) {
         'PAYMENT_NEEDS_ATTENTION'
       );
     }
-    if (!isBachsConfigured()) {
+    if (!isPaystackConfigured()) {
       throw httpError(
         503,
         'Card and mobile money payments are not set up yet. Please contact NKAY to complete this order.',
         'PAYMENTS_NOT_CONFIGURED',
-        { missing: getBachsConfig().missing }
+        { missing: getPaystackConfig().missing }
       );
     }
 
-    const config = getBachsConfig();
+    const config = getPaystackConfig();
     const now = Date.now();
     const attempts = Number(order.paymentAttempts) || 0;
     const expiresAt = order.paymentLinkExpiresAt ? Date.parse(order.paymentLinkExpiresAt) : 0;
+    const provider = String(order.paymentProvider || '').toLowerCase();
     const liveCheckout = Boolean(
-      order.paymentStatus === 'processing' &&
-        order.paymentCheckoutId &&
+      (!provider || provider === 'paystack') &&
+        order.paymentStatus === 'processing' &&
+        order.paymentReference &&
         order.paymentLink &&
         (!expiresAt || expiresAt > now)
     );
 
-    // Reuse an open hosted checkout instead of creating a second session.
+    // Reuse an open hosted checkout instead of creating a second transaction.
     if (liveCheckout) {
       return res.json({
         success: true,
@@ -715,20 +698,23 @@ export async function initiateOrderPayment(req, res) {
     }
 
     const txRef = newPaymentReference(order.orderNumber);
-    // The Bachs reference is persisted BEFORE the session is created so a
-    // retry after a lost response can still be matched by a webhook.
+    // The Paystack reference is persisted BEFORE the transaction is created so
+    // a retry after a lost response can still be matched by a webhook.
     const createdIso = new Date().toISOString();
     const previousReferences = Array.isArray(order.paymentReferences) ? order.paymentReferences : [];
-    const successUrl = `${config.appUrl}/order/${encodeURIComponent(order.id)}`;
-    const cancelUrl = `${config.appUrl}/order/${encodeURIComponent(order.id)}?payment=cancelled`;
+    const callbackUrl = `${config.appUrl}/order/${encodeURIComponent(order.id)}`;
 
     const prepared = await updateOrder(order.id, {
-      paymentProvider: 'bachs',
-      paymentChannel: 'bachs',
-      paymentMethod: config.paymentMethodTypes[0] || 'bachs',
+      paymentProvider: 'paystack',
+      paymentChannel: 'paystack',
+      paymentMethod: 'paystack',
       paymentPhone: null,
       paymentReference: txRef,
       paymentReferences: [...new Set([...previousReferences, txRef])],
+      paymentCheckoutId: null,
+      paymentLink: null,
+      paymentLinkExpiresAt: null,
+      paymentTransactionId: null,
       paymentCheckedAt: createdIso,
       paymentAttempts: attempts + 1,
       failureReason: null,
@@ -736,42 +722,41 @@ export async function initiateOrderPayment(req, res) {
 
     let created;
     try {
-      created = await createCheckoutSession({
+      created = await initializeTransaction({
         reference: txRef,
         amountPesewas: order.totalPesewas,
         currency: config.currency || order.currency || 'GHS',
-        orderNumber: order.orderNumber,
         customerEmail: order.customerEmail,
         customerName: order.customerName,
         customerPhone: order.customerPhone,
-        successUrl,
-        cancelUrl,
+        callbackUrl,
         metadata: { order_id: order.id, order_number: order.orderNumber },
       });
     } catch (error) {
       // No checkout URL reached the browser, so the customer cannot have paid
-      // this attempt. Record the failure and let them start a new session.
+      // this attempt through NKAY. Record the failure and let them retry.
       await updateOrder(order.id, {
         paymentStatus: 'failed',
         orderStatus: 'new',
         paymentCheckedAt: new Date().toISOString(),
-        failureReason: error.message || 'Bachs rejected the checkout request.',
+        failureReason: error.message || 'Paystack rejected the checkout request.',
       });
       throw error;
     }
 
     const previousCheckoutIds = Array.isArray(order.paymentCheckoutIds) ? order.paymentCheckoutIds : [];
+    const accessCode = created.accessCode || created.checkoutId || null;
     const updated = await updateOrder(order.id, {
       paymentStatus: 'processing',
       orderStatus: 'new',
-      paymentProvider: 'bachs',
-      paymentChannel: 'bachs',
-      paymentMethod: config.paymentMethodTypes[0] || 'bachs',
-      paymentCheckoutId: created.checkoutId,
-      paymentCheckoutIds: [...new Set([...previousCheckoutIds, created.checkoutId])],
+      paymentProvider: 'paystack',
+      paymentChannel: 'paystack',
+      paymentMethod: 'paystack',
+      paymentCheckoutId: accessCode,
+      paymentCheckoutIds: accessCode ? [...new Set([...previousCheckoutIds, accessCode])] : previousCheckoutIds,
       paymentLink: created.checkoutUrl,
       paymentLinkCreatedAt: created.createdAt || createdIso,
-      paymentLinkExpiresAt: created.expiresAt || new Date(now + config.expiresMinutes * 60 * 1000).toISOString(),
+      paymentLinkExpiresAt: new Date(now + config.expiresMinutes * 60 * 1000).toISOString(),
       paymentTransactionId: null,
       paymentCheckedAt: new Date().toISOString(),
       failureReason: null,
@@ -781,9 +766,10 @@ export async function initiateOrderPayment(req, res) {
       success: true,
       order: publicOrder(updated || prepared || order),
       checkoutUrl: created.checkoutUrl,
-      checkoutId: created.checkoutId,
+      checkoutId: accessCode,
+      reference: created.reference || txRef,
       state: 'processing',
-      message: 'Continue to the secure Bachs checkout to complete your payment.',
+      message: 'Continue to the secure Paystack checkout to complete your payment.',
     });
   } catch (error) {
     return sendError(res, error);
@@ -799,16 +785,8 @@ export async function verifyOrderPayment(req, res) {
     if (order.paymentStatus === 'paid') {
       return res.json({ success: true, order: publicOrder(order), state: 'paid', message: 'Payment confirmed.' });
     }
-    if (!isBachsConfigured()) {
-      throw httpError(
-        503,
-        'Card and mobile money payments are not set up yet. Please contact NKAY to complete this order.',
-        'PAYMENTS_NOT_CONFIGURED'
-      );
-    }
 
-    const checkoutId = String(req.body?.checkoutId || req.body?.checkout_id || '').trim();
-    const result = await verifyPaymentForOrder(order, 'bachs-checkout', { checkoutId });
+    const result = await verifyPaymentForOrder(order, 'paystack-checkout');
     return res.json({
       success: true,
       order: publicOrder(result.order),
@@ -826,17 +804,8 @@ export async function recheckOrderPayment(req, res) {
     if (!order) {
       throw httpError(404, 'Order not found.', 'ORDER_NOT_FOUND');
     }
-    if (!isBachsConfigured()) {
-      throw httpError(
-        503,
-        'Bachs is not configured on this server.',
-        'PAYMENTS_NOT_CONFIGURED',
-        { missing: getBachsConfig().missing }
-      );
-    }
 
-    const checkoutId = String(req.body?.checkoutId || req.body?.checkout_id || '').trim();
-    const result = await verifyPaymentForOrder(order, req.adminEmail || 'admin', { checkoutId });
+    const result = await verifyPaymentForOrder(order, req.adminEmail || 'admin');
     return res.json({
       success: true,
       order: publicOrder(result.order),
@@ -858,52 +827,53 @@ async function markEventProcessed(order, eventId) {
   });
 }
 
-function verificationFromEventPayload(data) {
-  const status = String(data?.status || '').toUpperCase();
-  return {
-    state: ['SUCCEEDED', 'ACCEPTED', 'OVERPAID'].includes(status) ? 'paid' : 'pending',
-    checkoutId: String(data?.checkout_id || '').trim() || null,
-    orderReference: String(data?.reference || '').trim(),
-    transactionId: String(data?.charge_id || '').trim() || null,
-    amountPesewas: pesewasFromAmount(data?.amount),
-    currency: String(data?.currency || '').toUpperCase(),
-    paymentMethod: String(data?.payment_method || '').trim() || null,
-    resultText: status || null,
-  };
+function paystackEventKey(event, data) {
+  const type = String(event?.event || '').trim();
+  if (!type) return '';
+  const explicit = String(data?.id || data?.reference || '').trim();
+  if (explicit) return `${type}:${explicit}`;
+  return `${type}:${createHash('sha256').update(JSON.stringify(data || {})).digest('hex').slice(0, 32)}`;
 }
 
-async function failOrder(order, reason) {
-  if (!order || order.paymentStatus === 'paid') return order;
-  return updateOrder(order.id, {
-    paymentStatus: 'failed',
-    orderStatus: 'new',
-    paymentCheckedAt: new Date().toISOString(),
-    failureReason: reason,
-  });
+function metadataOrderId(metadata) {
+  let value = metadata;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return '';
+    }
+  }
+  return String(value?.order_id || '').trim();
 }
 
 /**
- * Processes one verified Bachs webhook.
+ * Processes one verified Paystack webhook.
  *
- * `checkout.completed` and `collection.succeeded` are treated as hints to
- * re-fetch the checkout session. `collection.underpaid` never fulfils.
- * Returns a small object for logging; throws on transient failures so Bachs
- * retries the delivery.
+ * The event is only a hint: NKAY re-queries Paystack before fulfilling. The
+ * webhook body is never used as proof that money was received.
  */
-async function processBachsEvent(event) {
-  const eventId = String(event?.id || '').trim();
-  const type = String(event?.type || '').trim();
+async function processPaystackEvent(event) {
+  const type = String(event?.event || '').trim();
   const data = event?.data && typeof event.data === 'object' ? event.data : {};
-  const checkoutId = String(data.checkout_id || '').trim();
+
+  if (!['charge.success', 'charge.failed'].includes(type)) {
+    return { ignored: true, type };
+  }
+
   const reference = String(data.reference || '').trim();
-
-  if (!checkoutId && !reference) return { ignored: true };
-
-  const order =
-    (checkoutId ? await getOrderByCheckoutId(checkoutId) : null) ||
-    (reference ? await getOrderByReference(reference) : null);
+  let order = reference ? await getOrderByReference(reference) : null;
+  if (!order) {
+    const orderId = metadataOrderId(data.metadata);
+    if (orderId) order = await getOrderById(orderId);
+  }
   if (!order) return { ignored: true };
 
+  if (reference && !paymentReferenceMatches(order, reference)) {
+    return { ignored: true, reason: 'reference_mismatch' };
+  }
+
+  const eventId = paystackEventKey(event, data);
   const processed = Array.isArray(order.paymentEventIds) ? order.paymentEventIds : [];
   if (eventId && processed.includes(eventId)) {
     return { duplicate: true, orderNumber: order.orderNumber };
@@ -913,76 +883,24 @@ async function processBachsEvent(event) {
     return { alreadyPaid: true, orderNumber: order.orderNumber };
   }
 
-  if (type === 'collection.underpaid') {
-    const reason =
-      'Bachs reported an underpayment for this order. Please contact NKAY support — do not pay again.';
-    await updateOrder(order.id, {
-      paymentStatus: 'attention',
-      orderStatus: 'new',
-      paymentCheckedAt: new Date().toISOString(),
-      failureReason: reason,
-    });
+  const result = await verifyPaymentForOrder(order, 'paystack-webhook', {
+    reference: reference || undefined,
+  });
+  if (['paid', 'attention', 'failed'].includes(result.state)) {
     await markEventProcessed(order, eventId);
-    return { state: 'attention', orderNumber: order.orderNumber };
   }
-
-  if (type === 'checkout.expired' || type === 'collection.failed') {
-    if (checkoutId) {
-      const result = await verifyPaymentForOrder(order, 'bachs-webhook', { checkoutId });
-      if (result.state === 'pending') {
-        const reason =
-          type === 'checkout.expired'
-            ? 'The secure checkout expired. You can start a new payment — you have not been charged.'
-            : 'The payment was not completed. You can try again — you have not been charged.';
-        await failOrder(order, reason);
-      }
-      await markEventProcessed(order, eventId);
-      return { state: result.state, orderNumber: order.orderNumber };
-    }
-    const reason =
-      type === 'checkout.expired'
-        ? 'The secure checkout expired. You can start a new payment — you have not been charged.'
-        : 'The payment was not completed. You can try again — you have not been charged.';
-    await failOrder(order, reason);
-    await markEventProcessed(order, eventId);
-    return { state: 'failed', orderNumber: order.orderNumber };
-  }
-
-  if (type === 'checkout.completed' || type === 'collection.succeeded') {
-    if (data.payment_status === 'no_payment_required') {
-      await markEventProcessed(order, eventId);
-      return { ignored: true, reason: 'no_payment_required' };
-    }
-
-    if (checkoutId) {
-      const result = await verifyPaymentForOrder(order, 'bachs-webhook', { checkoutId });
-      if (result.state === 'paid' || result.state === 'attention' || result.state === 'failed') {
-        await markEventProcessed(order, eventId);
-      }
-      return { state: result.state, orderNumber: order.orderNumber };
-    }
-
-    // No checkout id: the signature is the authority (legacy/manual
-    // collections). Fulfil from the signed payload.
-    const verification = verificationFromEventPayload(data);
-    const result = await applyVerifiedPayment(order.id, verification, 'bachs-webhook');
-    await markEventProcessed(order, eventId);
-    return { state: result.state, orderNumber: order.orderNumber };
-  }
-
-  await markEventProcessed(order, eventId);
-  return { ignored: true, type };
+  return { state: result.state, orderNumber: order.orderNumber };
 }
 
 /**
- * Bachs posts webhooks here. The raw body is captured by express.raw before
+ * Paystack posts webhooks here. The raw body is captured by express.raw before
  * JSON parsing so the HMAC signature can be checked byte-for-byte.
  */
-export async function handleBachsWebhook(req, res) {
+export async function handlePaystackWebhook(req, res) {
   try {
-    const config = getBachsConfig();
-    if (!config.webhookSecret) {
-      console.error('[bachs] webhook received but BACHS_WEBHOOK_SECRET is not set');
+    const config = getPaystackConfig();
+    if (!config.configured) {
+      console.error('[paystack] webhook received but PAYSTACK_SECRET_KEY is not set');
       return res.status(503).json({ success: false, error: 'Webhook is not configured.' });
     }
 
@@ -990,12 +908,12 @@ export async function handleBachsWebhook(req, res) {
       ? req.body
       : Buffer.from(typeof req.body === 'string' ? req.body : '');
 
-    const verified = verifyBachsSignature({
+    const verified = verifyPaystackWebhookSignature({
       rawBody,
-      signature: req.get('X-Bachs-Signature'),
-      signatureV2: req.get('X-Bachs-Signature-V2'),
-      timestamp: req.get('X-Bachs-Timestamp'),
-      secret: config.webhookSecret,
+      signature: req.get('Paystack-Signature'),
+      legacySignature: req.get('x-paystack-signature'),
+      secretKey: config.secretKey,
+      webhookSecret: config.webhookSecret,
       toleranceSeconds: config.webhookToleranceSeconds,
     });
 
@@ -1010,28 +928,28 @@ export async function handleBachsWebhook(req, res) {
       return res.status(400).json({ success: false, error: 'Invalid webhook body.' });
     }
 
-    const result = await processBachsEvent(event);
-    if (result.state) {
-      console.log(`Bachs webhook ${event.type || 'unknown'} for ${result.orderNumber || 'order'}: ${result.state}`);
+    const result = await processPaystackEvent(event);
+    if (result.state || result.type) {
+      console.log(`Paystack webhook ${event.event || 'unknown'} for ${result.orderNumber || 'order'}: ${result.state || result.type}`);
     }
     return res.json({ success: true, ...result });
   } catch (error) {
-    // Return 5xx so Bachs retries transient failures (for example a Firestore
-    // write or a Bachs status lookup that timed out).
-    console.error('Bachs webhook error:', error);
+    // Return 5xx so Paystack retries transient failures (for example a
+    // Firestore write or a Paystack status lookup that timed out).
+    console.error('Paystack webhook error:', error);
     return res.status(500).json({ success: false, error: 'Webhook processing failed.' });
   }
 }
 
 /**
- * Reconciles live checkouts that have not received a usable webhook.
- * Safe to call repeatedly and from a timer; it never creates a new session and
- * never marks an order paid without a fresh Bachs status query.
+ * Reconciles live transactions that have not received a usable webhook.
+ * Safe to call repeatedly and from a timer; it never creates a new transaction
+ * and never marks an order paid without a fresh Paystack status query.
  */
 let reconciling = false;
 export async function reconcilePendingPayments({ maxAgeMs = 24 * 60 * 60 * 1000, limit = 25 } = {}) {
   if (reconciling) return { checked: 0, skipped: true };
-  if (!isBachsConfigured()) return { checked: 0, skipped: true };
+  if (!isPaystackConfigured()) return { checked: 0, skipped: true };
 
   reconciling = true;
   try {
@@ -1041,9 +959,11 @@ export async function reconcilePendingPayments({ maxAgeMs = 24 * 60 * 60 * 1000,
     });
     let checked = 0;
     for (const order of orders) {
-      if (!order.paymentCheckoutId) continue;
+      const provider = String(order.paymentProvider || '').toLowerCase();
+      if (provider && provider !== 'paystack') continue;
+      if (!order.paymentReference) continue;
       try {
-        await verifyPaymentForOrder(order, 'bachs-reconciler');
+        await verifyPaymentForOrder(order, 'paystack-reconciler');
         checked += 1;
       } catch (error) {
         console.error(`Reconcile failed for ${order.orderNumber}:`, error.message);

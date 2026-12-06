@@ -17,11 +17,11 @@ import {
   initiateOrderPayment,
   verifyOrderPayment,
   recheckOrderPayment,
-  handleBachsWebhook,
+  handlePaystackWebhook,
   reconcilePendingPayments,
   listAllOrders,
 } from './controllers/orderController.js';
-import { isBachsConfigured, getBachsConfig } from './services/bachsService.js';
+import { isPaystackConfigured, getPaystackConfig } from './services/paystackService.js';
 import { orderStoreInfo } from './models/orderModel.js';
 import { authenticateAdmin } from './middleware/auth.js';
 import { authenticateVendor, requireVendorOwnership } from './middleware/vendorAuth.js';
@@ -48,12 +48,12 @@ const PORT = process.env.PORT || 3001;
 app.use(cors());
 
 // ---------------------------------------------------------------------------
-// Bachs webhooks
-// Bachs signs the exact bytes it sends, so this route reads the raw body
-// before express.json() consumes the stream. The handler verifies the
-// HMAC signature and then re-queries Bachs before fulfilling an order.
+// Paystack webhooks
+// Paystack signs the exact bytes it sends, so this route reads the raw body
+// before express.json() consumes the stream. The handler verifies the HMAC
+// signature and then re-queries Paystack before fulfilling an order.
 // ---------------------------------------------------------------------------
-app.post('/api/payments/bachs/webhook', express.raw({ type: '*/*' }), handleBachsWebhook);
+app.post('/api/payments/paystack/webhook', express.raw({ type: '*/*' }), handlePaystackWebhook);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -453,11 +453,11 @@ app.post('/api/otp/verify', async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Orders & Bachs payments
+// Orders & Paystack payments
 // Prices and stock are resolved from the server-side catalogue; amounts sent
-// by the browser are never trusted. Customers pay on Bachs' hosted checkout
-// page; the server only marks an order paid after a signed webhook or a fresh
-// checkout-session lookup confirms the payment, and stock is reserved once.
+// by the browser are never trusted. Customers pay on Paystack's hosted
+// checkout page; the server only marks an order paid after a signed webhook or
+// a fresh transaction lookup confirms the payment, and stock is reserved once.
 // ---------------------------------------------------------------------------
 app.post('/api/orders/quote', quoteOrder);
 app.post('/api/orders', createOrder);
@@ -474,18 +474,20 @@ app.get('/api/admin/payment-settings', authenticateAdmin, getAdminPaymentSetting
 
 // Health check
 app.get('/api/health', (req, res) => {
-  const config = getBachsConfig();
+  const config = getPaystackConfig();
   const storage = orderStoreInfo();
   res.json({
     status: 'ok',
     message: 'Server is running',
     payments: {
-      method: 'bachs',
+      method: 'paystack',
       configured: config.configured,
       mode: config.mode,
       currency: config.currency,
-      paymentMethods: config.paymentMethodTypes,
+      paymentMethods: config.channels,
       webhookConfigured: config.webhookConfigured,
+      webhookSecretSet: Boolean(config.webhookSecret),
+      webhookUrl: config.webhookUrl || null,
       missing: config.missing,
     },
     storage: {
@@ -531,16 +533,16 @@ const isDirectEntry = process.argv[1] && (process.argv[1] === fileURLToPath(impo
 if (isDirectEntry) {
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
-    const payments = getBachsConfig();
+    const payments = getPaystackConfig();
     if (payments.configured) {
-      console.log(`Bachs payments: configured (${payments.mode} mode, ${payments.currency})`);
+      console.log(`Paystack payments: configured (${payments.mode} mode, ${payments.currency})`);
     } else {
-      console.warn(`Bachs payments: NOT configured (missing ${payments.missing.join(', ')})`);
+      console.warn(`Paystack payments: NOT configured (missing ${payments.missing.join(', ')})`);
     }
-    if (!payments.webhookConfigured) {
-      console.warn('Bachs webhook: NOT configured (set BACHS_WEBHOOK_SECRET)');
+    if (!payments.webhookSecret) {
+      console.warn('Paystack webhook: PAYSTACK_WEBHOOK_SECRET not set; using legacy x-paystack-signature verification');
     } else {
-      console.log(`Bachs webhook: ${payments.webhookUrl || 'URL not configured'}`);
+      console.log(`Paystack webhook: ${payments.webhookUrl || 'URL not configured'}`);
     }
     const storage = orderStoreInfo();
     if (storage.durable) {
@@ -550,7 +552,7 @@ if (isDirectEntry) {
     }
   });
 
-  // Safety net for missed webhooks: re-check live Bachs checkouts.
+  // Safety net for missed webhooks: re-check live Paystack transactions.
   // Timers do not run under Vercel serverless, so this only starts for the
   // standalone server. Serverless deployments still verify on page poll and
   // whenever an admin re-checks an order.

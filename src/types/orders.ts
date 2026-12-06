@@ -30,9 +30,9 @@ export interface OrderDelivery {
 }
 
 /**
- * pending     — order created; no Bachs checkout session opened yet.
- * processing  — a hosted Bachs checkout is open; waiting for the customer to pay.
- * paid        — Bachs confirmed the payment; stock has been reserved.
+ * pending     — order created; no Paystack transaction opened yet.
+ * processing  — a hosted Paystack checkout is open; waiting for the customer to pay.
+ * paid        — Paystack confirmed the payment; stock has been reserved.
  * failed      — the checkout expired, was cancelled, or the payment failed.
  * attention   — money was received but cannot be fulfilled automatically
  *               (stock gone or amount mismatch). Requires a human/refund.
@@ -51,14 +51,14 @@ export interface OrderView {
   deliveryFee: number;
   total: number;
   paymentStatus: OrderPaymentStatus;
-  paymentChannel: 'bachs' | 'mobile_money' | 'card' | null;
+  paymentChannel: string | null;
   paymentProvider: string | null;
   /** Payment rail when known, e.g. MOMO_GHS or card. */
   paymentMethod: string | null;
   paymentPhone: string | null;
   paymentReference: string | null;
   paymentCheckoutId: string | null;
-  /** Hosted Bachs checkout URL for this payment attempt. */
+  /** Hosted Paystack checkout URL for this payment attempt. */
   checkoutUrl: string | null;
   paymentLink: string | null;
   paymentLinkCreatedAt: string | null;
@@ -75,10 +75,10 @@ export interface OrderView {
 }
 
 export interface PaymentSettings {
-  method: 'bachs';
+  method: 'paystack';
   providerName: string;
   enabled: boolean;
-  mode: 'sandbox' | 'live';
+  mode: 'test' | 'live';
   currency: string;
   paymentMethods: string[];
   webhookConfigured: boolean;
@@ -86,7 +86,7 @@ export interface PaymentSettings {
 }
 
 export interface AdminPaymentSettings extends PaymentSettings {
-  apiKeySet: boolean;
+  secretKeySet: boolean;
   webhookSecretSet: boolean;
   apiBaseUrl: string;
   webhookUrl: string | null;

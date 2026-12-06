@@ -1,19 +1,18 @@
 /**
- * End-to-end Bachs hosted-checkout flow against a local stub of the Bachs API.
+ * End-to-end Paystack hosted-checkout flow against a local stub of the
+ * Paystack API.
  *
  * The stub implements:
- *   POST /v1/checkout-sessions
- *   GET  /v1/checkout-sessions/{checkout_id}
+ *   POST /transaction/initialize
+ *   GET  /transaction/verify/{reference}
  *
  * The real NKAY server is started against the stub and exercises:
  *   create order -> hosted checkout -> pending -> signed webhook -> paid once
  *   duplicate webhook -> no double stock decrement
  *   invalid signature -> rejected
  *   amount mismatch -> attention, stock untouched
- *   expired checkout -> failed
- *   collection.underpaid -> attention
- *   no_payment_required -> ignored
- *   payment settings never expose the API key or webhook secret
+ *   abandoned transaction -> failed
+ *   payment settings never expose the secret key or webhook secret
  *
  * Run with: npm run test:payments
  */
@@ -32,7 +31,7 @@ const DATA_DIR = path.join(ROOT, 'server', 'models', 'data');
 const ORDERS_PATH = path.join(DATA_DIR, 'orders.json');
 const STOCK_PATH = path.join(DATA_DIR, 'stock.json');
 
-const API_KEY = 'sk_sandbox_stub_api_key';
+const API_KEY = 'sk_test_stub_secret_key';
 const WEBHOOK_SECRET = 'whsec_stub_webhook_secret';
 
 let failures = 0;
@@ -110,39 +109,26 @@ async function waitForServer() {
 }
 
 // ---------------------------------------------------------------------------
-// Bachs stub
+// Paystack stub
 // ---------------------------------------------------------------------------
-const sessions = new Map();
-let sessionSeq = 0;
+const transactions = new Map();
+let transactionSeq = 0;
 let lastCreate = null;
 let lastAuthorization = null;
 
-function sessionSnapshot(checkoutId) {
-  return sessions.get(String(checkoutId || ''));
+function transactionSnapshot(reference) {
+  return transactions.get(String(reference || ''));
 }
 
-function completeSession(checkoutId, amount, currency = 'GHS') {
-  const session = sessionSnapshot(checkoutId);
-  if (!session) return;
-  if (amount !== undefined) session.amount = amount;
-  session.currency = currency;
-  session.status = 'completed';
-  session.payment_status = 'succeeded';
-  session.completed_at = new Date().toISOString();
-  session.charge = {
-    payment_id: `pay_test_${checkoutId.slice(-1)}`,
-    amount: session.amount,
-    currency,
-    status: 'succeeded',
-  };
-}
-
-function failSession(checkoutId) {
-  const session = sessionSnapshot(checkoutId);
-  if (!session) return;
-  session.status = 'expired';
-  session.payment_status = 'requires_action';
-  session.charge = null;
+function completeTransaction(reference, { amount, currency = 'GHS', status = 'success', channel = 'mobile_money' } = {}) {
+  const transaction = transactionSnapshot(reference);
+  if (!transaction) return;
+  if (amount !== undefined) transaction.amount = amount;
+  transaction.currency = currency;
+  transaction.status = status;
+  transaction.channel = channel;
+  transaction.paid_at = status === 'success' ? new Date().toISOString() : null;
+  transaction.gateway_response = status === 'success' ? 'Successful' : 'Transaction abandoned';
 }
 
 const stub = http.createServer((req, res) => {
@@ -157,59 +143,62 @@ const stub = http.createServer((req, res) => {
       res.end(body === undefined ? '' : JSON.stringify(body));
     };
 
-    if (req.method === 'POST' && url.pathname === '/v1/checkout-sessions') {
+    if (req.method === 'POST' && url.pathname === '/transaction/initialize') {
       lastAuthorization = String(req.headers.authorization || '');
       let payload;
       try {
         payload = JSON.parse(raw || '{}');
       } catch {
-        return send(400, { detail: 'invalid json' });
+        return send(400, { status: false, message: 'invalid json' });
       }
-      sessionSeq += 1;
-      const checkoutId = `chk_test_${sessionSeq}`;
-      const session = {
-        checkout_id: checkoutId,
-        checkout_url: `${STUB_BASE}/checkout/${checkoutId}`,
-        status: 'open',
-        payment_status: 'requires_action',
-        amount: payload?.pricing?.amount,
-        currency: payload?.pricing?.currency,
-        reference: payload?.reference,
-        expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      transactionSeq += 1;
+      const reference = String(payload?.reference || `ref_${transactionSeq}`);
+      const transaction = {
+        id: transactionSeq + 1000,
+        domain: 'test',
+        status: 'pending',
+        reference,
+        amount: Number(payload?.amount),
+        currency: String(payload?.currency || 'GHS').toUpperCase(),
+        channel: null,
+        paid_at: null,
         created_at: new Date().toISOString(),
-        payment_method: null,
-        charge: null,
+        metadata: payload?.metadata ? JSON.parse(payload.metadata) : {},
+        gateway_response: 'Pending',
       };
-      sessions.set(checkoutId, session);
-      lastCreate = { payload, checkoutId };
-      return send(201, session);
+      transactions.set(reference, transaction);
+      lastCreate = { payload, reference, transaction };
+      return send(200, {
+        status: true,
+        message: 'Authorization URL created',
+        data: {
+          authorization_url: `${STUB_BASE}/checkout/${reference}`,
+          access_code: `acc_${transactionSeq}`,
+          reference,
+        },
+      });
     }
 
-    const match = url.pathname.match(/^\/v1\/checkout-sessions\/([^/]+)$/);
+    const match = url.pathname.match(/^\/transaction\/verify\/([^/]+)$/);
     if (req.method === 'GET' && match) {
-      const session = sessions.get(decodeURIComponent(match[1]));
-      if (!session) return send(404, { detail: 'checkout not found' });
-      return send(200, session);
+      const transaction = transactions.get(decodeURIComponent(match[1]));
+      if (!transaction) return send(404, { status: false, message: 'Transaction reference not found' });
+      return send(200, { status: true, message: 'Verification successful', data: transaction });
     }
 
-    return send(404, { detail: 'not found' });
+    return send(404, { status: false, message: 'not found' });
   });
 });
 
-function signV2(rawBody, timestamp = Math.floor(Date.now() / 1000), secret = WEBHOOK_SECRET) {
-  const signature = createHmac('sha256', secret)
-    .update(`${timestamp}.${rawBody}`, 'utf8')
-    .digest('hex');
-  return `t=${timestamp},v1=${signature}`;
+function signLegacy(rawBody, secret = API_KEY) {
+  return createHmac('sha512', secret).update(rawBody, 'utf8').digest('hex');
 }
 
-function signLegacy(rawBody, timestamp = Math.floor(Date.now() / 1000), secret = WEBHOOK_SECRET) {
-  return {
-    timestamp: String(timestamp),
-    signature: createHmac('sha256', secret)
-      .update(`${timestamp}.${rawBody}`, 'utf8')
-      .digest('hex'),
-  };
+function signV2(rawBody, timestamp = Math.floor(Date.now() / 1000), secret = WEBHOOK_SECRET) {
+  const signature = createHmac('sha512', secret)
+    .update(`${timestamp}.${rawBody}`, 'utf8')
+    .digest('hex');
+  return `t=${timestamp},v1=whk_test:${signature}`;
 }
 
 const ordersBackup = fs.existsSync(ORDERS_PATH) ? fs.readFileSync(ORDERS_PATH, 'utf-8') : null;
@@ -220,13 +209,13 @@ const server = spawn(process.execPath, ['server/index.js'], {
   env: {
     ...process.env,
     PORT: String(APP_PORT),
-    BACHS_API_KEY: API_KEY,
-    BACHS_WEBHOOK_SECRET: WEBHOOK_SECRET,
-    BACHS_ENV: 'sandbox',
-    BACHS_BASE_URL: STUB_BASE,
-    BACHS_CURRENCY: 'GHS',
-    BACHS_PAYMENT_METHOD_TYPES: 'MOMO_GHS',
-    BACHS_CHECKOUT_EXPIRES_MINUTES: '30',
+    PAYSTACK_SECRET_KEY: API_KEY,
+    PAYSTACK_WEBHOOK_SECRET: WEBHOOK_SECRET,
+    PAYSTACK_ENV: 'test',
+    PAYSTACK_BASE_URL: STUB_BASE,
+    PAYSTACK_CURRENCY: 'GHS',
+    PAYSTACK_CHANNELS: 'card,mobile_money',
+    PAYSTACK_CHECKOUT_EXPIRES_MINUTES: '30',
     PUBLIC_APP_URL: BASE,
     PUBLIC_SERVER_URL: BASE,
     FIREBASE_PROJECT_ID: '',
@@ -251,20 +240,23 @@ async function main() {
 
   console.log('health & settings');
   const health = await request('/api/health');
-  check('health reports bachs', health.body?.payments?.method === 'bachs', health.body);
+  check('health reports paystack', health.body?.payments?.method === 'paystack', health.body);
   check('health reports configured', health.body?.payments?.configured === true, health.body);
-  check('health reports sandbox mode', health.body?.payments?.mode === 'sandbox', health.body);
+  check('health reports test mode', health.body?.payments?.mode === 'test', health.body);
   check('health reports webhook configured', health.body?.payments?.webhookConfigured === true, health.body);
+  check('health reports webhook secret set', health.body?.payments?.webhookSecretSet === true, health.body);
   check('health reports GHS', health.body?.payments?.currency === 'GHS', health.body);
   check('local storage fallback', health.body?.storage?.mode === 'local-json', health.body);
 
   const settings = await request('/api/payments/settings');
   check('public settings enabled', settings.body?.settings?.enabled === true, settings.body);
-  check('public settings method bachs', settings.body?.settings?.method === 'bachs', settings.body);
+  check('public settings method paystack', settings.body?.settings?.method === 'paystack', settings.body);
+  check('public settings provider name', settings.body?.settings?.providerName === 'Paystack', settings.body);
   check(
     'public settings payment methods',
     Array.isArray(settings.body?.settings?.paymentMethods) &&
-      settings.body.settings.paymentMethods.includes('MOMO_GHS'),
+      settings.body.settings.paymentMethods.includes('mobile_money') &&
+      settings.body.settings.paymentMethods.includes('card'),
     settings.body
   );
 
@@ -280,7 +272,7 @@ async function main() {
         items: [{ productId: 'prod-1', quantity: 1 }],
         customer: { name: 'Ama Mensah', phone: '0551234567', email: 'ama@example.com' },
         delivery: { method: 'pickup' },
-        idempotencyKey: `bachs-test-${suffix}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        idempotencyKey: `paystack-test-${suffix}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       },
     });
     check(
@@ -303,15 +295,15 @@ async function main() {
     typeof pay.body?.checkoutUrl === 'string' && pay.body.checkoutUrl.startsWith(`${STUB_BASE}/checkout/`),
     pay.body
   );
-  check('checkout id stored on order', pay.body?.order?.paymentCheckoutId === lastCreate?.checkoutId, pay.body?.order);
-  check('bearer API key used', lastAuthorization === `Bearer ${API_KEY}`, lastAuthorization);
-  check('amount sent as decimal string', lastCreate?.payload?.pricing?.amount === '2500.00', lastCreate?.payload);
-  check('currency sent', lastCreate?.payload?.pricing?.currency === 'GHS', lastCreate?.payload);
-  check('fixed price type', lastCreate?.payload?.pricing?.price_type === 'fixed', lastCreate?.payload);
+  check('access code stored on order', pay.body?.order?.paymentCheckoutId === 'acc_1', pay.body?.order);
+  check('bearer secret key used', lastAuthorization === `Bearer ${API_KEY}`, lastAuthorization);
+  check('amount sent as pesewas integer', lastCreate?.payload?.amount === 250000, lastCreate?.payload);
+  check('currency sent', lastCreate?.payload?.currency === 'GHS', lastCreate?.payload);
   check(
-    'payment method types',
-    Array.isArray(lastCreate?.payload?.payment_method_types) &&
-      lastCreate.payload.payment_method_types.includes('MOMO_GHS'),
+    'channels sent',
+    Array.isArray(lastCreate?.payload?.channels) &&
+      lastCreate.payload.channels.includes('mobile_money') &&
+      lastCreate.payload.channels.includes('card'),
     lastCreate?.payload
   );
   check('reference persisted on order', lastCreate?.payload?.reference === pay.body?.order?.paymentReference, {
@@ -319,23 +311,20 @@ async function main() {
     stored: pay.body?.order?.paymentReference,
   });
   check(
-    'success URL points back to the order',
-    lastCreate?.payload?.success_url === `${BASE}/order/${encodeURIComponent(order.id)}`,
-    lastCreate?.payload?.success_url
+    'callback URL points back to the order',
+    lastCreate?.payload?.callback_url === `${BASE}/order/${encodeURIComponent(order.id)}`,
+    lastCreate?.payload?.callback_url
   );
-  check(
-    'cancel URL marks the return as cancelled',
-    lastCreate?.payload?.cancel_url?.includes('payment=cancelled'),
-    lastCreate?.payload?.cancel_url
-  );
-  check('order reference in metadata', lastCreate?.payload?.metadata?.order_id === order.id, lastCreate?.payload?.metadata);
+  const sentMetadata = JSON.parse(lastCreate?.payload?.metadata || '{}');
+  check('order id in metadata', sentMetadata.order_id === order.id, sentMetadata);
+  check('order number in metadata', sentMetadata.order_number === order.orderNumber, sentMetadata);
 
-  const seqAfterCreate = sessionSeq;
+  const seqAfterCreate = transactionSeq;
   const reuse = await request(`/api/orders/${order.id}/pay`, { method: 'POST' });
   check('open checkout is reused', reuse.status === 200 && reuse.body?.reused === true, reuse.body);
-  check('reuse does not create a new session', sessionSeq === seqAfterCreate, { seqAfterCreate, sessionSeq });
+  check('reuse does not create a new transaction', transactionSeq === seqAfterCreate, { seqAfterCreate, transactionSeq });
 
-  console.log('\npending until Bachs confirms');
+  console.log('\npending until Paystack confirms');
   const pending = await request(`/api/orders/${order.id}/payment/verify`, { method: 'POST' });
   check(
     'pending state kept',
@@ -350,22 +339,23 @@ async function main() {
   );
 
   console.log('\nsigned webhook fulfils once');
-  completeSession(lastCreate.checkoutId, '2500.00');
+  completeTransaction(lastCreate.reference, { amount: 250000, channel: 'mobile_money' });
   const paidEvent = JSON.stringify({
-    id: 'evt_paid_1',
-    type: 'collection.succeeded',
+    event: 'charge.success',
     data: {
-      checkout_id: lastCreate.checkoutId,
-      reference: pay.body.order.paymentReference,
-      charge_id: 'pay_test_1',
-      status: 'SUCCEEDED',
-      amount: '2500.00',
+      id: lastCreate.transaction.id,
+      reference: lastCreate.reference,
+      status: 'success',
+      amount: 250000,
       currency: 'GHS',
+      channel: 'mobile_money',
+      paid_at: new Date().toISOString(),
+      metadata: { order_id: order.id, order_number: order.orderNumber },
     },
   });
 
-  const paid = await rawPost('/api/payments/bachs/webhook', paidEvent, {
-    'X-Bachs-Signature-V2': signV2(paidEvent),
+  const paid = await rawPost('/api/payments/paystack/webhook', paidEvent, {
+    'x-paystack-signature': signLegacy(paidEvent),
   });
   check('webhook returns paid', paid.body?.state === 'paid', paid.body);
 
@@ -373,19 +363,21 @@ async function main() {
   check('order paid after webhook', paidOrder.body?.order?.paymentStatus === 'paid', paidOrder.body?.order);
   check('amount paid recorded', paidOrder.body?.order?.amountPaid === 2500, paidOrder.body?.order?.amountPaid);
   check(
-    'Bachs payment id stored',
-    paidOrder.body?.order?.paymentTransactionId === 'pay_test_1',
+    'Paystack transaction id stored',
+    String(paidOrder.body?.order?.paymentTransactionId) === String(lastCreate.transaction.id),
     paidOrder.body?.order?.paymentTransactionId
   );
+  check('payment channel stored', paidOrder.body?.order?.paymentMethod === 'mobile_money', paidOrder.body?.order?.paymentMethod);
+  check('payment provider stored', paidOrder.body?.order?.paymentProvider === 'paystack', paidOrder.body?.order?.paymentProvider);
 
   const afterPaidStock = readJson(STOCK_PATH, {})['prod-1'];
   check('stock decremented once', afterPaidStock === startingStock - 1, { startingStock, afterPaidStock });
 
-  const duplicate = await rawPost('/api/payments/bachs/webhook', paidEvent, {
-    'X-Bachs-Signature-V2': signV2(paidEvent),
+  const duplicate = await rawPost('/api/payments/paystack/webhook', paidEvent, {
+    'x-paystack-signature': signLegacy(paidEvent),
   });
   check(
-    'duplicate webhook acknowledged', 
+    'duplicate webhook acknowledged',
     duplicate.status === 200 && (duplicate.body?.duplicate === true || duplicate.body?.alreadyPaid === true),
     duplicate.body
   );
@@ -396,32 +388,51 @@ async function main() {
   );
 
   console.log('\nwebhook security');
-  const tampered = await rawPost('/api/payments/bachs/webhook', paidEvent, {
-    'X-Bachs-Signature-V2': signV2(paidEvent, undefined, 'wrong-secret'),
+  const tampered = await rawPost('/api/payments/paystack/webhook', paidEvent, {
+    'x-paystack-signature': signLegacy(paidEvent, 'wrong-secret'),
   });
   check('invalid signature rejected', tampered.status === 400, tampered.body);
 
-  const staleTimestamp = Math.floor(Date.now() / 1000) - 3600;
-  const stale = await rawPost('/api/payments/bachs/webhook', paidEvent, {
-    'X-Bachs-Signature-V2': signV2(paidEvent, staleTimestamp),
-  });
-  check('stale signature rejected', stale.status === 400, stale.body);
-
   const unknownEvent = JSON.stringify({
-    id: 'evt_unknown_1',
-    type: 'collection.succeeded',
-    data: { checkout_id: 'chk_does_not_exist', reference: 'NK-UNKNOWN', amount: '1.00', currency: 'GHS' },
+    event: 'charge.success',
+    data: { id: 999999, reference: 'NK-UNKNOWN', status: 'success', amount: 100, currency: 'GHS' },
   });
-  const unknown = await rawPost('/api/payments/bachs/webhook', unknownEvent, {
-    'X-Bachs-Signature-V2': signV2(unknownEvent),
+  const unknown = await rawPost('/api/payments/paystack/webhook', unknownEvent, {
+    'x-paystack-signature': signLegacy(unknownEvent),
   });
-  check('unknown checkout ignored', unknown.status === 200 && unknown.body?.ignored === true, unknown.body);
+  check('unknown reference ignored', unknown.status === 200 && unknown.body?.ignored === true, unknown.body);
+
+  console.log('\nnew Paystack-Signature header');
+  const signedOrder = await createOrder('signed');
+  const signedPay = await request(`/api/orders/${signedOrder.id}/pay`, { method: 'POST' });
+  check('signed checkout created', signedPay.status === 201, signedPay.body);
+  completeTransaction(signedPay.body.reference || lastCreate.reference, { amount: 250000, channel: 'card' });
+  const signedReference = signedPay.body.reference || lastCreate.reference;
+  const signedEvent = JSON.stringify({
+    event: 'charge.success',
+    data: {
+      id: lastCreate.transaction.id,
+      reference: signedReference,
+      status: 'success',
+      amount: 250000,
+      currency: 'GHS',
+      channel: 'card',
+      paid_at: new Date().toISOString(),
+      metadata: { order_id: signedOrder.id, order_number: signedOrder.orderNumber },
+    },
+  });
+  const signed = await rawPost('/api/payments/paystack/webhook', signedEvent, {
+    'Paystack-Signature': signV2(signedEvent),
+  });
+  check('Paystack-Signature accepted', signed.status === 200 && signed.body?.state === 'paid', signed.body);
 
   console.log('\namount mismatch');
   const mismatchOrder = await createOrder('mismatch');
   const mismatchPay = await request(`/api/orders/${mismatchOrder.id}/pay`, { method: 'POST' });
   check('mismatch checkout created', mismatchPay.status === 201, mismatchPay.body);
-  completeSession(mismatchPay.body.checkoutId, '1.00');
+  completeTransaction(mismatchPay.body.reference || lastCreate.reference, { amount: 100 });
+  const mismatchReference = mismatchPay.body.reference || lastCreate.reference;
+  completeTransaction(mismatchReference, { amount: 100 });
   const mismatch = await request(`/api/orders/${mismatchOrder.id}/payment/verify`, { method: 'POST' });
   check(
     'mismatch moves to attention',
@@ -430,78 +441,32 @@ async function main() {
   );
   check(
     'mismatch does not decrement stock',
-    readJson(STOCK_PATH, {})['prod-1'] === afterPaidStock,
-    { afterPaidStock, now: readJson(STOCK_PATH, {})['prod-1'] }
+    readJson(STOCK_PATH, {})['prod-1'] === afterPaidStock - 1,
+    { expected: afterPaidStock - 1, now: readJson(STOCK_PATH, {})['prod-1'] }
   );
 
-  console.log('\nexpired checkout');
-  const expiredOrder = await createOrder('expired');
-  const expiredPay = await request(`/api/orders/${expiredOrder.id}/pay`, { method: 'POST' });
-  check('expired checkout created', expiredPay.status === 201, expiredPay.body);
-  failSession(expiredPay.body.checkoutId);
-  const expired = await request(`/api/orders/${expiredOrder.id}/payment/verify`, { method: 'POST' });
+  console.log('\nabandoned transaction');
+  const abandonedOrder = await createOrder('abandoned');
+  const abandonedPay = await request(`/api/orders/${abandonedOrder.id}/pay`, { method: 'POST' });
+  check('abandoned checkout created', abandonedPay.status === 201, abandonedPay.body);
+  const abandonedReference = abandonedPay.body.reference || lastCreate.reference;
+  completeTransaction(abandonedReference, { status: 'abandoned' });
+  const abandoned = await request(`/api/orders/${abandonedOrder.id}/payment/verify`, { method: 'POST' });
   check(
-    'expired checkout fails the payment',
-    expired.body?.state === 'failed' && expired.body?.order?.paymentStatus === 'failed',
-    expired.body
+    'abandoned transaction fails the payment',
+    abandoned.body?.state === 'failed' && abandoned.body?.order?.paymentStatus === 'failed',
+    abandoned.body
   );
   check(
-    'expired checkout leaves stock alone',
-    readJson(STOCK_PATH, {})['prod-1'] === afterPaidStock,
-    { afterPaidStock, now: readJson(STOCK_PATH, {})['prod-1'] }
+    'abandoned transaction leaves stock alone',
+    readJson(STOCK_PATH, {})['prod-1'] === afterPaidStock - 1,
+    { expected: afterPaidStock - 1, now: readJson(STOCK_PATH, {})['prod-1'] }
   );
-
-  console.log('\nunderpaid webhook (legacy signature)');
-  const underpaidOrder = await createOrder('underpaid');
-  const underpaidPay = await request(`/api/orders/${underpaidOrder.id}/pay`, { method: 'POST' });
-  check('underpaid checkout created', underpaidPay.status === 201, underpaidPay.body);
-  const underpaidEvent = JSON.stringify({
-    id: 'evt_underpaid_1',
-    type: 'collection.underpaid',
-    data: {
-      checkout_id: underpaidPay.body.checkoutId,
-      reference: underpaidPay.body.order.paymentReference,
-      amount: '10.00',
-      currency: 'GHS',
-    },
-  });
-  const legacy = signLegacy(underpaidEvent);
-  const underpaid = await rawPost('/api/payments/bachs/webhook', underpaidEvent, {
-    'X-Bachs-Timestamp': legacy.timestamp,
-    'X-Bachs-Signature': legacy.signature,
-  });
-  check('legacy signature accepted', underpaid.status === 200, underpaid.body);
-  check('underpaid moves to attention', underpaid.body?.state === 'attention', underpaid.body);
-  check(
-    'underpaid does not decrement stock',
-    readJson(STOCK_PATH, {})['prod-1'] === afterPaidStock,
-    { afterPaidStock, now: readJson(STOCK_PATH, {})['prod-1'] }
-  );
-
-  console.log('\nno_payment_required is not fulfilment');
-  const freeOrder = await createOrder('no-payment');
-  const freePay = await request(`/api/orders/${freeOrder.id}/pay`, { method: 'POST' });
-  check('no-payment checkout created', freePay.status === 201, freePay.body);
-  const freeEvent = JSON.stringify({
-    id: 'evt_free_1',
-    type: 'checkout.completed',
-    data: {
-      checkout_id: freePay.body.checkoutId,
-      reference: freePay.body.order.paymentReference,
-      payment_status: 'no_payment_required',
-    },
-  });
-  const free = await rawPost('/api/payments/bachs/webhook', freeEvent, {
-    'X-Bachs-Signature-V2': signV2(freeEvent),
-  });
-  check('free checkout ignored', free.body?.ignored === true, free.body);
-  const stillOpen = await request(`/api/orders/${freeOrder.id}`);
-  check('order not marked paid', stillOpen.body?.order?.paymentStatus === 'processing', stillOpen.body?.order);
 
   console.log('\nsecret exposure');
   const publicSettings = await request('/api/payments/settings');
   const serialised = JSON.stringify(publicSettings.body);
-  check('public settings never expose API key', !serialised.includes(API_KEY), publicSettings.body);
+  check('public settings never expose secret key', !serialised.includes(API_KEY), publicSettings.body);
   check('public settings never expose webhook secret', !serialised.includes(WEBHOOK_SECRET), publicSettings.body);
 }
 

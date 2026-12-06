@@ -46,7 +46,7 @@ export const sampleBusinesses: Business[] = [
     paymentMethods: [
       {
         type: 'mobile_money',
-        provider: 'Bachs',
+        provider: 'Paystack',
         accountNumber: '0241234567',
         accountName: 'Kofi Electronics',
       },
@@ -93,7 +93,7 @@ export const sampleBusinesses: Business[] = [
     paymentMethods: [
       {
         type: 'mobile_money',
-        provider: 'Bachs',
+        provider: 'Paystack',
         accountNumber: '0202345678',
         accountName: 'Ama Fashion Hub',
       },
@@ -145,7 +145,7 @@ export const sampleBusinesses: Business[] = [
     paymentMethods: [
       {
         type: 'mobile_money',
-        provider: 'Bachs',
+        provider: 'Paystack',
         accountNumber: '0503456789',
         accountName: 'Fresh Groceries',
       },
@@ -193,7 +193,7 @@ export const sampleBusinesses: Business[] = [
     paymentMethods: [
       {
         type: 'mobile_money',
-        provider: 'Bachs',
+        provider: 'Paystack',
         accountNumber: '0554567890',
         accountName: 'Tech Haven Ghana',
       },
@@ -245,7 +245,7 @@ export const sampleBusinesses: Business[] = [
     paymentMethods: [
       {
         type: 'mobile_money',
-        provider: 'Bachs',
+        provider: 'Paystack',
         accountNumber: '0245678901',
         accountName: 'Beauty Glow Spa',
       },
@@ -292,7 +292,7 @@ export const sampleBusinesses: Business[] = [
     paymentMethods: [
       {
         type: 'mobile_money',
-        provider: 'Bachs',
+        provider: 'Paystack',
         accountNumber: '0245678901',
         accountName: 'Adom Home Essentials',
       },
@@ -879,7 +879,7 @@ export const sampleOrders: Order[] = [
     businessEarnings: 2375,
     orderStatus: 'out_for_delivery',
     paymentStatus: 'paid',
-    paymentMethod: 'Bachs checkout',
+    paymentMethod: 'Paystack checkout',
     deliveryAddress: {
       name: 'Ama Mensah',
       phone: '+233 20 987 6543',
@@ -922,7 +922,7 @@ export const sampleOrders: Order[] = [
     businessEarnings: 532,
     orderStatus: 'delivered',
     paymentStatus: 'paid',
-    paymentMethod: 'Bachs checkout',
+    paymentMethod: 'Paystack checkout',
     deliveryAddress: {
       name: 'Kwame Asante',
       phone: '+233 24 555 6666',

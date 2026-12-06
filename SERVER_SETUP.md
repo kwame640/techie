@@ -190,46 +190,48 @@ For production deployment:
 5. Use HTTPS for all communications
 6. Set up monitoring and alerts
 
-## Checkout & Bachs Payments
+## Checkout & Paystack Payments
 
 The storefront checkout (`/customer/checkout`) creates the order on the server.
 The server never trusts prices sent by the browser: it prices every item from
 `server/data/catalogue.json`.
 
-NKAY collects payments through **Bachs hosted checkout**. Customers pay with
-mobile money or card on Bachs' page. The flow is:
+NKAY collects payments through **Paystack hosted checkout**. Customers pay with
+card or mobile money on Paystack's page. The flow is:
 
 1. Customer fills in delivery details and places the order. The order is created
    with `paymentStatus: "pending"`.
-2. When the customer continues to payment, the server generates a fresh unique
-   `reference`, stores it on the order, and calls
-   `POST /v1/checkout-sessions` with the exact order total as a decimal string
-   (`"2500.00"` — Bachs never uses minor units). The response contains
-   `checkout_id` and `checkout_url`. The order moves to
-   `paymentStatus: "processing"`.
-3. The browser is redirected to `checkout_url`. NKAY never sees the customer's
-   mobile money PIN or card details.
-4. Bachs redirects back to `${PUBLIC_APP_URL}/order/:id?checkout_id=...` after
-   payment, or `?payment=cancelled` on cancel. The redirect is only a hint — it
-   never marks the order paid.
-5. Bachs sends a signed webhook (`checkout.completed`, `collection.succeeded`,
-   `collection.failed`, `collection.underpaid`, ...). NKAY verifies the HMAC
-   signature, then re-fetches `GET /v1/checkout-sessions/{id}` for the
-   authoritative status, amount and currency.
-6. Only a checkout session that Bachs reports as paid, whose checkout id and
-   reference belong to the order, and whose amount and currency match the order
-   exactly, marks the order paid.
+2. When the customer continues to payment, the server calls
+   `POST /transaction/initialize` with the exact order total expressed in
+   **minor units** (pesewas for GHS — `250000` means ₵2,500.00), a unique
+   `reference`, and `callback_url` set to
+   `${PUBLIC_APP_URL}/order/:orderId`. Paystack returns an `authorization_url`,
+   an `access_code` and the `reference`. The browser is redirected to
+   `authorization_url` to pay.
+3. NKAY never sees the customer's card or mobile money PIN — payment happens
+   entirely on Paystack's hosted page.
+4. After paying, Paystack redirects the customer back to
+   `${PUBLIC_APP_URL}/order/:orderId?reference=...`. The redirect is only a
+   hint — it never marks the order paid.
+5. Paystack sends a signed webhook (`charge.success`, `charge.failed`) to
+   `${PUBLIC_SERVER_URL}/api/payments/paystack/webhook`. The webhook only
+   triggers a re-check — the body is never trusted.
+6. The server verifies the payment with
+   `GET /transaction/verify/{reference}` and only marks the order paid when
+   Paystack reports the charge successful, and the amount and currency match
+   the order exactly.
 7. On a verified payment the order becomes `paid` / `confirmed` and stock is
    decremented exactly once, inside one Firestore transaction.
-8. If no webhook arrives, the order page polls the server every 5 seconds and a
-   background reconciler re-checks live checkouts every minute.
-9. If Bachs confirms money but the order cannot be fulfilled automatically
+8. If the webhook is delayed or never arrives, the order page polls the server
+   and a background reconciler re-checks live transactions.
+9. If Paystack confirms money but the order cannot be fulfilled automatically
    (stock sold out, amount mismatch, unexpected currency), the order moves to
    `paymentStatus: "attention"`. The customer is told not to pay again and an
    admin arranges a refund.
 
 The browser can never mark an order paid. It can only ask the server to
-re-check, and the server decides from Bachs' checkout-session response.
+re-check, and the server decides from Paystack's transaction verification
+response.
 
 ### 1. Regenerate the product catalogue
 
@@ -242,26 +244,31 @@ npm run sync:catalogue
 Run this whenever products or prices change in `src/data/marketplaceData.ts` or
 `src/data/products.ts`.
 
-### 2. Get Bachs credentials
+### 2. Get Paystack credentials
 
-1. Create a Bachs account and open the dashboard.
-2. Copy an API key from **Developers → API keys**. Sandbox keys start with
-   `sk_sandbox_`; live keys start with `sk_live_`.
+1. Create a Paystack account and open the dashboard.
+2. Copy a **secret key** from **Settings → API Keys & Webhooks**. Test keys
+   start with `sk_test_`; live keys start with `sk_live_`.
 3. Add a webhook endpoint pointing at
-   `${PUBLIC_SERVER_URL}/api/payments/bachs/webhook` and subscribe to
-   `checkout.completed`, `collection.succeeded`, `collection.failed` and
-   `collection.underpaid` (and `checkout.expired` if it is offered).
-4. Copy the webhook signing secret — this is `BACHS_WEBHOOK_SECRET`.
+   `${PUBLIC_SERVER_URL}/api/payments/paystack/webhook` and subscribe to
+   `charge.success` and `charge.failed`.
+4. Copy the webhook signing secret if one is shown — this is
+   `PAYSTACK_WEBHOOK_SECRET`.
 
-Sandbox uses `https://sandbox-api.bachs.io`; live uses
-`https://api.bachs.io`. The mode is inferred from the key prefix, or set
-`BACHS_ENV` explicitly. Checkout stays disabled until **both** the API key and
-the webhook secret are present.
+Test mode uses `https://api.paystack.co`; live uses the same base URL with live
+credentials. The mode is set by `PAYSTACK_ENV` (`test` or `live`) and/or
+`PAYSTACK_BASE_URL`. Checkout stays disabled until `PAYSTACK_SECRET_KEY` is
+present.
 
-The bots and the checkout page never see the API key or webhook secret. Bachs
-webhooks are verified with `X-Bachs-Signature-V2` (or the legacy
-`X-Bachs-Signature` + `X-Bachs-Timestamp` pair) over `"{timestamp}.{raw body}"`,
-and the raw body is captured before JSON parsing.
+The bots and the checkout page never see the secret key or webhook secret.
+Webhook signatures are verified against `Paystack-Signature`, which carries
+`{timestamp}.{hex HMAC-SHA512}` segments keyed by `PAYSTACK_WEBHOOK_SECRET`
+(`whsec_...`; comma-separate multiple secrets during rotation); the signature
+timestamp must be within `PAYSTACK_WEBHOOK_TOLERANCE_SECONDS` of now. When no
+webhook secret is
+configured the server falls back to the legacy `x-paystack-signature` header,
+computed as an HMAC-SHA512 of the raw body keyed by the secret key. The raw
+body is captured before JSON parsing.
 
 ### 3. Environment variables
 
@@ -269,52 +276,36 @@ Copy `.env.example` to `.env` and fill in:
 
 ```env
 # Required for checkout to accept payments
-BACHS_API_KEY=sk_live_...
-BACHS_WEBHOOK_SECRET=whsec_...
+PAYSTACK_SECRET_KEY=sk_test_...
 
-# "sandbox" for testing, "live" for real money
-BACHS_ENV=live
+# Recommended: webhook signing secret (whsec_...)
+PAYSTACK_WEBHOOK_SECRET=
+
+# "test" or "live"
+PAYSTACK_ENV=test
 
 # Optional overrides (defaults shown)
-BACHS_CURRENCY=GHS
-BACHS_PAYMENT_METHOD_TYPES=MOMO_GHS
-BACHS_BASE_URL=
-BACHS_TIMEOUT_MS=20000
-BACHS_CHECKOUT_EXPIRES_MINUTES=60
-BACHS_WEBHOOK_TOLERANCE_SECONDS=300
+PAYSTACK_BASE_URL=https://api.paystack.co
+PAYSTACK_CURRENCY=GHS
+PAYSTACK_CHANNELS=card,mobile_money
+PAYSTACK_TIMEOUT_MS=20000
+PAYSTACK_CHECKOUT_EXPIRES_MINUTES=1440
+PAYSTACK_WEBHOOK_TOLERANCE_SECONDS=300
+PAYSTACK_WEBHOOK_URL=
 
 # Public URL of the storefront, e.g. https://nkay.example
 PUBLIC_APP_URL=https://nkay.example
 
 # Public HTTPS base URL of this server, e.g. https://api.nkay.example
-# The webhook becomes ${PUBLIC_SERVER_URL}/api/payments/bachs/webhook
+# The webhook becomes ${PUBLIC_SERVER_URL}/api/payments/paystack/webhook
 # Falls back to PUBLIC_APP_URL when omitted.
 PUBLIC_SERVER_URL=https://api.nkay.example
-
-# Optional: full webhook override
-BACHS_WEBHOOK_URL=
 ```
 
 Secrets are read only on the server and are never sent to the browser. Checkout is
-disabled until `BACHS_API_KEY` and `BACHS_WEBHOOK_SECRET` exist. `/api/health`
-reports:
-
-```json
-{
-  "payments": {
-    "method": "bachs",
-    "configured": true,
-    "mode": "live",
-    "currency": "GHS",
-    "paymentMethods": ["MOMO_GHS"],
-    "webhookConfigured": true,
-    "missing": []
-  }
-}
-```
-
-When something is missing, `missing` lists the variable names and the checkout
-shows a setup message instead of accepting money.
+disabled until `PAYSTACK_SECRET_KEY` exists. `/api/health` reports the payment
+configuration and, when something is missing, `missing` lists the variable
+names so the checkout shows a setup message instead of accepting money.
 
 ### 4. Admin operations
 
@@ -322,25 +313,26 @@ Open **Admin → Orders & payments**. The filters are **Needs attention**,
 **In progress**, **Awaiting payment**, **Paid**, **Not confirmed** and
 **All orders**.
 
-The top card shows whether Bachs is configured, whether sandbox or live
-credentials are in use, the currency and payment methods, the webhook URL and
-whether it is HTTPS, which credentials are set, the API base URL and the checkout
-window. Configuration is environment-based, so there is nothing to edit in the
+The top card shows whether Paystack is configured, whether test or live keys
+are in use, the currency and channels, the webhook URL and whether it is
+HTTPS, which credentials are set, the API base URL and the checkout window.
+Configuration is environment-based, so there is nothing to edit in the
 dashboard.
 
-For any unpaid order, **Re-check with Bachs** fetches the latest checkout session
-and applies the same verification rules as the customer flow. Use it when a
-customer says they paid but the page has not updated.
+For any unpaid order, **Re-check with Paystack** fetches the latest transaction
+via `GET /transaction/verify/{reference}` and applies the same verification
+rules as the customer flow. Use it when a customer says they paid but the page
+has not updated.
 
-**Needs attention** means Bachs confirmed money but automatic fulfilment was not
-safe. Never ask that customer to pay again. Compare the amount paid and the order
-total, then refund or fulfil manually.
+**Needs attention** means Paystack confirmed money but automatic fulfilment
+was not safe. Never ask that customer to pay again. Compare the amount paid and
+the order total, then refund or fulfil manually.
 
-An unpaid checkout expires after `BACHS_CHECKOUT_EXPIRES_MINUTES` (60 by default).
-The customer can start a new payment from the order page. The server reuses an
-open checkout while it is still valid and caps how many checkouts an order can
-have. Every new attempt gets a fresh `reference`, because Bachs requires
-references to be unique forever, even for expired sessions.
+An unpaid checkout expires after `PAYSTACK_CHECKOUT_EXPIRES_MINUTES` (1440 —
+24 hours — by default). The customer can start a new payment from the order
+page. The server reuses an open transaction while it is still valid and caps
+how many attempts an order can have. Every new attempt gets a fresh
+`reference`, because Paystack requires references to be unique.
 
 ### 5. Data storage
 
@@ -391,36 +383,38 @@ reduce stock.
 
 ### 6. Testing without live credentials
 
-`BACHS_BASE_URL` exists so the integration can be exercised against a local stub.
-Run:
+`PAYSTACK_BASE_URL` exists so the integration can be exercised against a local
+stub. Run:
 
 ```bash
 npm run test:payments
 ```
 
-The test starts a stub Bachs API and the real server, then covers hosted checkout
-creation, signed webhooks, duplicate delivery, amount mismatch, expiry,
-underpayment, `no_payment_required`, and secret exposure. It never calls the real
-Bachs API and does not change live data.
+The test starts a stub Paystack API and the real server, then covers hosted
+checkout initialisation, signed webhooks, duplicate delivery, amount mismatch,
+expiry, failed charges, and secret exposure. It never calls the real Paystack
+API and does not change live data.
 
-For a real sandbox test, set `BACHS_ENV=sandbox` with a sandbox key and webhook
-secret, deploy public `PUBLIC_APP_URL` and `PUBLIC_SERVER_URL` values, and pay
-with the sandbox credentials Bachs provides. Bachs refuses localhost redirect
-URLs, so the success and cancel pages must be publicly reachable.
+For a real test-mode test, set `PAYSTACK_ENV=test` with a test secret key and
+webhook secret, deploy public `PUBLIC_APP_URL` and `PUBLIC_SERVER_URL` values,
+and pay with the test card or mobile money credentials Paystack provides.
+Paystack refuses localhost callback URLs, so the callback page must be publicly
+reachable.
 
 The integration is also safe to test manually:
 
 - Submitting the same order twice with the same `idempotencyKey` returns the
   original order instead of creating a second one.
 - A webhook and a page poll arriving together mark the order paid once.
-- A webhook for an unknown checkout is acknowledged and ignored.
-- A webhook only triggers a Bachs checkout lookup; the body is never trusted.
+- A webhook for an unknown reference is acknowledged and ignored.
+- A webhook only triggers a Paystack transaction verification; the body is never
+  trusted.
 - An invalid or stale webhook signature is rejected before any processing.
 - A paid amount or currency that does not match the order never decrements stock;
   the order becomes `attention`.
 - An expired checkout can be replaced from the order page without double-charging.
-- Missing or rejected Bachs credentials surface as a configuration error, not as
-  a customer payment failure.
+- Missing or rejected Paystack credentials surface as a configuration error, not
+  as a customer payment failure.
 
 
 

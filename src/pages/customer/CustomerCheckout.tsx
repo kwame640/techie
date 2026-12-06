@@ -86,6 +86,26 @@ function validate(form: CheckoutForm, method: 'home' | 'pickup') {
   return errors;
 }
 
+function paymentChannelLabel(channel: string) {
+  const value = channel.toLowerCase();
+  if (value === 'mobile_money' || value === 'mobilemoney' || value === 'momo') return 'Mobile money';
+  if (value === 'card') return 'Card';
+  if (value === 'bank_transfer') return 'Bank transfer';
+  if (value === 'bank') return 'Bank';
+  if (value === 'ussd') return 'USSD';
+  if (value === 'qr') return 'QR';
+  if (value === 'apple_pay') return 'Apple Pay';
+  return channel.replace(/[_-]+/g, ' ');
+}
+
+function paymentMethodsLabel(settings: PaymentSettings | null) {
+  const methods = settings?.paymentMethods?.length
+    ? settings.paymentMethods.map(paymentChannelLabel)
+    : ['Card', 'Mobile money'];
+  if (methods.length <= 1) return methods[0] || 'Secure payment';
+  return `${methods.slice(0, -1).join(', ')} or ${methods[methods.length - 1]}`;
+}
+
 export const CustomerCheckout = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -251,10 +271,10 @@ export const CustomerCheckout = () => {
         if (!buyNowProductId) clearCart();
       }
 
-      // Create (or reuse) a hosted Bachs checkout session, then hand the
-      // customer to Bachs' secure page. The redirect is only a navigation
+      // Create (or reuse) a hosted Paystack transaction, then hand the
+      // customer to Paystack's secure page. The redirect is only a navigation
       // hint: the order is marked paid by a verified webhook or a server-side
-      // checkout-session lookup, never by returning to this site.
+      // transaction lookup, never by returning to this site.
       try {
         const started = await apiRequest<{ order: OrderView; checkoutUrl?: string }>(
           `/api/orders/${encodeURIComponent(order.id)}/pay`,
@@ -274,7 +294,7 @@ export const CustomerCheckout = () => {
         const payError =
           payFailure instanceof ApiError
             ? payFailure.message
-            : 'We could not open the secure Bachs checkout. You can try again on the order page.';
+            : 'We could not open the secure Paystack checkout. You can try again on the order page.';
         navigate(`/order/${order.id}`, { state: { payError } });
       }
     } catch (error) {
@@ -520,16 +540,16 @@ export const CustomerCheckout = () => {
                 <h2 className="text-lg font-bold">Payment method</h2>
               </div>
               <p className="text-sm text-[#927f74] mb-6">
-                Pay with mobile money or card on Bachs' secure checkout. You’ll be redirected to Bachs to
-                approve the payment, then brought back here automatically.
+                Pay with {paymentMethodsLabel(settings)} on {settings?.providerName || 'Paystack'}' secure checkout.
+                You’ll be redirected to {settings?.providerName || 'Paystack'} to approve the payment, then brought back here automatically.
               </p>
 
               <div className="rounded-xl border border-[#6f3d27] bg-[#fbf5f1] ring-1 ring-[#6f3d27] p-4 flex items-start gap-3">
                 <CreditCard className="w-5 h-5 text-[#6f3d27] shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-sm">Mobile money or card</p>
+                  <p className="font-semibold text-sm">{paymentMethodsLabel(settings)}</p>
                   <p className="text-xs text-[#927f74] mt-0.5">
-                    Secure hosted checkout by Bachs · You choose your payment method there
+                    Secure hosted checkout by {settings?.providerName || 'Paystack'} · You choose your payment method there
                   </p>
                 </div>
               </div>
@@ -545,7 +565,7 @@ export const CustomerCheckout = () => {
                   <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
                     NKAY locks the exact total before opening checkout. Your payment PIN or card details
-                    are entered on Bachs' page — never on NKAY.
+                    are entered on {settings?.providerName || 'Paystack'}' page — never on NKAY.
                   </span>
                 </div>
               )}
@@ -556,7 +576,7 @@ export const CustomerCheckout = () => {
                   <div>
                     <p className="font-semibold">Payments aren’t set up yet</p>
                     <p className="mt-1">
-                      Bachs payments are not configured on the NKAY server. Please contact NKAY to finish this order.
+                      Paystack payments are not configured on the NKAY server. Please contact NKAY to finish this order.
                     </p>
                   </div>
                 </div>
@@ -596,7 +616,7 @@ export const CustomerCheckout = () => {
                 )}
               </button>
               <p className="mt-3 text-center text-[11px] text-[#9a887d] flex items-center justify-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5" /> Stock is only reserved after Bachs confirms your payment.
+                <ShieldCheck className="w-3.5 h-3.5" /> Stock is only reserved after Paystack confirms your payment.
               </p>
             </section>
           </form>

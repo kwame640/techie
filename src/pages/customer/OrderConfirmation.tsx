@@ -25,9 +25,18 @@ type LoadState = 'loading' | 'ready' | 'error';
 const POLL_INTERVAL_MS = 5000;
 const MAX_POLLS = 60;
 
+function paymentProviderName(provider: string | null | undefined) {
+  const value = String(provider || '').toLowerCase();
+  if (value === 'paystack') return 'Paystack';
+  if (value === 'bachs') return 'Bachs';
+  return value ? value.replace(/[_-]+/g, ' ') : 'Paystack';
+}
+
 function paymentMethodName(method: string | null | undefined) {
   const value = String(method || '').toLowerCase();
-  if (!value || value === 'bachs') return 'Bachs secure checkout';
+  if (!value) return 'Secure checkout';
+  if (value === 'paystack') return 'Paystack secure checkout';
+  if (value === 'bachs') return 'Bachs secure checkout';
   if (value.includes('momo') || value.includes('mobile_money') || value.includes('mobilemoney')) {
     return 'Mobile money';
   }
@@ -38,11 +47,12 @@ function paymentMethodName(method: string | null | undefined) {
 }
 
 function statusMeta(order: OrderView, linkExpired: boolean) {
+  const provider = paymentProviderName(order.paymentProvider);
   if (order.paymentStatus === 'paid') {
     return {
       tone: 'paid' as const,
       title: 'Payment confirmed',
-      message: 'Bachs confirmed your payment. The seller is preparing your order.',
+      message: `${provider} confirmed your payment. The seller is preparing your order.`,
       Icon: CheckCircle2,
     };
   }
@@ -61,15 +71,13 @@ function statusMeta(order: OrderView, linkExpired: boolean) {
       ? {
           tone: 'pending' as const,
           title: 'Secure checkout expired',
-          message:
-            'Your Bachs checkout timed out. If you were not charged, you can start a new payment below.',
+          message: `Your ${provider} checkout timed out. If you were not charged, you can start a new payment below.`,
           Icon: Clock,
         }
       : {
           tone: 'processing' as const,
-          title: 'Complete payment on Bachs',
-          message:
-            'Finish your payment on Bachs’ secure page. This page updates automatically once the payment is confirmed.',
+          title: `Complete payment on ${provider}`,
+          message: `Finish your payment on ${provider}’ secure page. This page updates automatically once the payment is confirmed.`,
           Icon: CreditCard,
         };
   }
@@ -86,7 +94,7 @@ function statusMeta(order: OrderView, linkExpired: boolean) {
   return {
     tone: 'pending' as const,
     title: 'Complete your payment',
-    message: 'Continue to the secure Bachs checkout to pay with mobile money or card.',
+    message: `Continue to the secure ${provider} checkout to pay with mobile money or card.`,
     Icon: CreditCard,
   };
 }
@@ -97,10 +105,11 @@ export const OrderConfirmation = () => {
   const [searchParams] = useSearchParams();
   const routeState = (location.state as { payError?: string } | null) || null;
 
-  // Bachs appends ?checkout_id=... to success_url; cancel_url uses
-  // ?payment=cancelled. Neither is proof of payment — they only tell us to
-  // ask the server to re-check the checkout session with Bachs.
-  const returnedCheckoutId = searchParams.get('checkout_id') || '';
+  // Paystack appends ?reference=... (and often ?trxref=...) to callback_url.
+  // Neither is proof of payment — they only tell us to ask the server to
+  // re-check the transaction with Paystack.
+  const returnedReference =
+    searchParams.get('reference') || searchParams.get('trxref') || searchParams.get('checkout_id') || '';
   const cancelNotice = searchParams.get('payment') === 'cancelled';
 
   const [order, setOrder] = useState<OrderView | null>(null);
@@ -171,7 +180,7 @@ export const OrderConfirmation = () => {
   );
 
   // While a hosted checkout is outstanding, ask the server to re-check with
-  // Bachs. The browser never decides that a payment succeeded.
+  // Paystack. The browser never decides that a payment succeeded.
   useEffect(() => {
     if (!order || order.paymentStatus !== 'processing') return;
     if (pollCount >= MAX_POLLS) return;
@@ -214,16 +223,16 @@ export const OrderConfirmation = () => {
     }
   };
 
-  // When Bachs redirects back, immediately ask the server to re-check the
-  // checkout session instead of waiting for the first poll.
+  // When Paystack redirects back, immediately ask the server to re-check the
+  // transaction instead of waiting for the first poll.
   useEffect(() => {
     if (returnCheckRef.current) return;
     if (!order || order.paymentStatus !== 'processing') return;
-    if (!returnedCheckoutId && !cancelNotice) return;
+    if (!returnedReference && !cancelNotice) return;
     returnCheckRef.current = true;
     verifyNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order, returnedCheckoutId, cancelNotice]);
+  }, [order, returnedReference, cancelNotice]);
 
   const startPayment = async () => {
     if (!order) return;
@@ -242,8 +251,8 @@ export const OrderConfirmation = () => {
 
       const checkoutUrl = result.checkoutUrl || result.order?.checkoutUrl;
       if (checkoutUrl) {
-        // Hand the customer to Bachs' hosted checkout. Payment is only ever
-        // confirmed by the server after a verified webhook or status lookup.
+        // Hand the customer to the provider's hosted checkout. Payment is only
+        // ever confirmed by the server after a verified webhook or status lookup.
         window.location.assign(checkoutUrl);
         return;
       }
@@ -257,7 +266,7 @@ export const OrderConfirmation = () => {
       setActionError(
         payError instanceof ApiError
           ? payError.message
-          : 'We could not open the secure Bachs checkout. Please try again.'
+          : `We could not open the secure ${paymentProviderName(order.paymentProvider)} checkout. Please try again.`
       );
       // Reflect whatever the server now knows (e.g. attention or a checkout
       // that was just created) instead of leaving a stale order on screen.
@@ -296,6 +305,7 @@ export const OrderConfirmation = () => {
 
   const meta = statusMeta(order, linkExpired);
   const StatusIcon = meta.Icon;
+  const provider = paymentProviderName(order.paymentProvider);
   const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
   const canPay = order.paymentStatus === 'pending' || order.paymentStatus === 'failed' || linkExpired;
   const reference = order.paymentReference || order.orderNumber;
@@ -410,7 +420,7 @@ export const OrderConfirmation = () => {
             {(canPay || order.paymentStatus === 'processing' || order.paymentStatus === 'attention') && (
               <div className="mt-5 rounded-2xl border border-[#eee5df] bg-[#fcfaf9] p-4 sm:p-5">
                 <h3 className="text-sm font-bold flex items-center gap-2">
-                  <CreditCard className="w-4 h-4 text-[#6f3d27]" /> Bachs secure checkout
+                  <CreditCard className="w-4 h-4 text-[#6f3d27]" /> {provider} secure checkout
                 </h3>
 
                 {!paymentsEnabled && (
@@ -428,11 +438,11 @@ export const OrderConfirmation = () => {
                     <div className="rounded-xl border border-blue-200 bg-white p-4">
                       <p className="text-sm text-[#5f5148]">
                         A secure checkout for <span className="font-semibold">{formatGhs(order.total)}</span> is
-                        open. Complete payment with mobile money or card on Bachs and this page will confirm
+                        open. Complete payment with mobile money or card on {provider} and this page will confirm
                         automatically.
                       </p>
                       <p className="text-xs text-[#927f74] mt-2">
-                        Enter your payment PIN or card details only on Bachs’ page. NKAY never asks for them.
+                        Enter your payment PIN or card details only on {provider}’ page. NKAY never asks for them.
                       </p>
                       {order.paymentLinkExpiresAt && (
                         <p className="text-xs text-[#927f74] mt-2 flex items-center gap-1.5">
@@ -501,12 +511,12 @@ export const OrderConfirmation = () => {
                         </>
                       ) : (
                         <>
-                          <CreditCard className="w-4 h-4" /> Pay {formatGhs(order.total)} with Bachs
+                          <CreditCard className="w-4 h-4" /> Pay {formatGhs(order.total)} with {provider}
                         </>
                       )}
                     </button>
                     <p className="mt-2 text-center text-[11px] text-[#9a887d]">
-                      You’ll be redirected to Bachs to pay with mobile money or card.
+                      You’ll be redirected to {provider} to pay with mobile money or card.
                     </p>
                   </div>
                 )}
@@ -517,7 +527,7 @@ export const OrderConfirmation = () => {
                     <p className="mt-1">{order.failureReason}</p>
                     {order.amountPaid != null && (
                       <p className="mt-1 text-xs">
-                        Amount Bachs confirmed:{' '}
+                        Amount {provider} confirmed:{' '}
                         <span className="font-semibold">{formatGhs(order.amountPaid)}</span>
                       </p>
                     )}
@@ -588,14 +598,16 @@ export const OrderConfirmation = () => {
               <div className="mt-2 space-y-1.5 text-sm text-[#806e64]">
                 <p className="flex items-center gap-2">
                   <CreditCard className="w-4 h-4" />
-                  {order.paymentMethod ? paymentMethodName(order.paymentMethod) : 'Bachs secure checkout'}
+                  {order.paymentMethod ? paymentMethodName(order.paymentMethod) : `${provider} secure checkout`}
                 </p>
                 <p className="text-xs break-all">Reference: {reference}</p>
                 {order.paymentCheckoutId && (
-                  <p className="text-xs break-all">Bachs checkout: {order.paymentCheckoutId}</p>
+                  <p className="text-xs break-all">
+                    {provider === 'Paystack' ? 'Paystack access code' : `${provider} checkout`}: {order.paymentCheckoutId}
+                  </p>
                 )}
                 {order.paymentTransactionId && (
-                  <p className="text-xs break-all">Bachs payment ID: {order.paymentTransactionId}</p>
+                  <p className="text-xs break-all">{provider} payment ID: {order.paymentTransactionId}</p>
                 )}
                 {order.amountPaid != null && order.paymentStatus !== 'failed' && (
                   <p className="text-xs">
@@ -612,14 +624,14 @@ export const OrderConfirmation = () => {
               {order.paymentStatus === 'paid' && (
                 <p className="mt-3 rounded-lg bg-[#f5faf5] p-2.5 text-[11px] text-[#45704c] flex gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  Payment verified with Bachs. Keep your order number for support.
+                  Payment verified with {provider}. Keep your order number for support.
                 </p>
               )}
 
               {order.paymentStatus === 'processing' && (
                 <p className="mt-3 rounded-lg bg-blue-50 p-2.5 text-[11px] text-blue-800 flex gap-1.5">
                   <Clock className="w-3.5 h-3.5 shrink-0" />
-                  This order is confirmed automatically once Bachs verifies your payment.
+                  This order is confirmed automatically once {provider} verifies your payment.
                 </p>
               )}
 

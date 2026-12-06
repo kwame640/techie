@@ -128,8 +128,8 @@ export async function createOrder(order) {
   const record = stripUndefined({
     ...order,
     orderNumber: order.orderNumber || (await generateOrderNumber()),
-    // The order number is the initial display reference. Each hosted checkout
-    // attempt gets a fresh Bachs reference, which is stored when payment starts.
+    // The order number is the initial display reference. Each hosted payment
+    // attempt gets a fresh Paystack reference, stored when payment starts.
     paymentReference: order.paymentReference || order.orderNumber || undefined,
     createdAt: now,
     updatedAt: now,
