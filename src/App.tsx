@@ -1,9 +1,10 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { ClerkProvider } from '@clerk/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ShopProvider } from './context/ShopContext';
 import { NotificationProvider } from './context/NotificationContext';
-import { emailsMatch, getPendingVerificationEmail } from './lib/pendingVerification';
+import { clerkPublishableKey } from './lib/clerk';
 
 // Customer Pages
 import { StorePage } from './pages/customer/StorePage';
@@ -141,32 +142,44 @@ const BusinessProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ child
   return <>{children}</>;
 };
 
-// Keeps a newly created account on the verification screen until its email
-// code has been confirmed. Without this, a signed-in visitor could simply
-// type another URL and skip the step.
-const PendingVerificationRedirect: React.FC = () => {
-  const { user, isLoading } = useAuth();
+// Provides Clerk to the app when VITE_CLERK_PUBLISHABLE_KEY is set. Router
+// integration keeps post-sign-in redirects inside the SPA instead of
+// reloading the page.
+const ClerkGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
-  const location = useLocation();
 
-  useEffect(() => {
-    if (isLoading || !user) return;
-    const pending = getPendingVerificationEmail();
-    if (pending && emailsMatch(pending, user.email) && location.pathname !== '/login') {
-      navigate('/login', { replace: true });
-    }
-  }, [isLoading, user, location.pathname, navigate]);
+  if (!clerkPublishableKey) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-6">
+        <div className="max-w-md text-center">
+          <h1 className="text-xl font-bold text-text">Clerk is not configured</h1>
+          <p className="mt-2 text-sm text-text-light">
+            Set <code>VITE_CLERK_PUBLISHABLE_KEY</code> in your <code>.env</code> file
+            (from the Clerk dashboard) and restart the dev server.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
-  return null;
+  return (
+    <ClerkProvider
+      publishableKey={clerkPublishableKey}
+      routerPush={(to) => navigate(to)}
+      routerReplace={(to) => navigate(to, { replace: true })}
+    >
+      {children}
+    </ClerkProvider>
+  );
 };
 
 function App() {
   return (
-    <AuthProvider>
-      <ShopProvider>
-        <NotificationProvider>
-          <Router>
-        <PendingVerificationRedirect />
+    <Router>
+      <ClerkGate>
+        <AuthProvider>
+          <ShopProvider>
+            <NotificationProvider>
         <Routes>
           {/* Auth Routes - Blurred */}
           <Route path="/login" element={<LoginPage />} />
@@ -333,10 +346,11 @@ function App() {
         </Routes>
         <CartMenu />
         <CheckoutSignInModal />
-      </Router>
-        </NotificationProvider>
-      </ShopProvider>
-    </AuthProvider>
+            </NotificationProvider>
+          </ShopProvider>
+        </AuthProvider>
+      </ClerkGate>
+    </Router>
   );
 }
 

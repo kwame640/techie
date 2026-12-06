@@ -1,8 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from '../types/marketplace';
-import { auth } from '../firebase';
-import { signInWithEmail, signUpWithEmail, signInWithGoogle, signOutUser } from '../firebase';
+import { auth, signOutUser } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { useAuth as useClerkAuth, useClerk, useUser } from '@clerk/react';
 import { safeFetchJson } from '../lib/fetch';
 
 interface AuthContextType {
@@ -12,14 +12,9 @@ interface AuthContextType {
   admin: any | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string, role: 'customer' | 'business' | 'driver' | 'admin') => Promise<void>;
   loginVendor: (businessName: string, email: string) => Promise<void>;
-  signup: (email: string, password: string, role: 'customer' | 'business' | 'driver' | 'admin') => Promise<void>;
-  loginWithGoogle: (role: 'customer' | 'business' | 'driver' | 'admin') => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   verifyVendorSession: () => Promise<boolean>;
-  isNewUser: boolean;
-  clearNewUser: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -30,73 +25,6 @@ export const useAuth = () => {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
-};
-
-const createUserData = (firebaseUser: any, role: 'customer' | 'business' | 'driver' | 'admin', email: string): any => {
-  const baseUserData = {
-    firebaseUid: firebaseUser.uid,
-    email: email,
-    role: role,
-    createdAt: new Date().toISOString()
-  };
-
-  if (role === 'customer') {
-    return {
-      id: firebaseUser.uid,
-      name: firebaseUser.displayName || 'Customer User',
-      ...baseUserData,
-      phone: firebaseUser.phoneNumber || '',
-      location: 'Ghana',
-    };
-  } else if (role === 'business') {
-    return {
-      id: firebaseUser.uid,
-      name: firebaseUser.displayName || 'Business Name',
-      ...baseUserData,
-      phone: firebaseUser.phoneNumber || '',
-      category: 'General',
-      status: 'pending',
-      rating: 0,
-      reviewCount: 0,
-      followerCount: 0,
-      productCount: 0,
-      city: '',
-      region: '',
-      description: '',
-      pickupLocation: '',
-      digitalAddress: '',
-      deliveryOptions: [],
-      openingHours: {
-        monday: { open: '09:00', close: '18:00' },
-        tuesday: { open: '09:00', close: '18:00' },
-        wednesday: { open: '09:00', close: '18:00' },
-        thursday: { open: '09:00', close: '18:00' },
-        friday: { open: '09:00', close: '18:00' },
-        saturday: { open: '10:00', close: '16:00' },
-        sunday: { open: '00:00', close: '00:00', closed: true },
-      }
-    };
-  } else if (role === 'driver') {
-    return {
-      id: firebaseUser.uid,
-      name: firebaseUser.displayName || 'Driver Name',
-      ...baseUserData,
-      phone: firebaseUser.phoneNumber || '',
-      vehicleType: '',
-      vehicleNumber: '',
-      rating: 0,
-      completedDeliveries: 0,
-      earnings: 0,
-      status: 'inactive'
-    };
-  } else if (role === 'admin') {
-    return {
-      id: firebaseUser.uid,
-      name: firebaseUser.displayName || 'Admin User',
-      ...baseUserData,
-      permissions: ['all']
-    };
-  }
 };
 
 const getApprovedBusiness = async (businessName: string, email: string) => {
@@ -166,9 +94,59 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [driver, setDriver] = useState<any | null>(null);
   const [admin, setAdmin] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [newUser, setNewUser] = useState(false);
 
-  const clearNewUser = useCallback(() => setNewUser(false), []);
+  // Customer accounts are managed by Clerk. The Clerk session is mirrored
+  // into `user` (role 'customer') so the rest of the app keeps working.
+  const { isLoaded: clerkLoaded, isSignedIn } = useClerkAuth();
+  const { user: clerkUser } = useUser();
+  const { signOut: clerkSignOut } = useClerk();
+
+  useEffect(() => {
+    if (!clerkLoaded) return;
+
+    if (isSignedIn && clerkUser) {
+      const email =
+        clerkUser.primaryEmailAddress?.emailAddress ||
+        clerkUser.emailAddresses?.[0]?.emailAddress ||
+        '';
+      const name =
+        clerkUser.fullName ||
+        [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ') ||
+        email.split('@')[0] ||
+        'Customer';
+      const customer: User = {
+        id: clerkUser.id,
+        name,
+        email,
+        phone: '',
+        role: 'customer',
+        avatar: clerkUser.imageUrl,
+        createdAt: clerkUser.createdAt ? new Date(clerkUser.createdAt) : new Date(),
+      };
+      setUser(customer);
+      try {
+        localStorage.setItem('user', JSON.stringify(customer));
+        localStorage.setItem('userRole', 'customer');
+      } catch {
+        /* storage unavailable */
+      }
+      return;
+    }
+
+    if (!isSignedIn) {
+      setUser(null);
+      try {
+        // Only drop the stored customer record; a vendor session stored under
+        // 'user'/'userRole' must survive a Clerk sign-out.
+        if (localStorage.getItem('userRole') === 'customer') {
+          localStorage.removeItem('user');
+          localStorage.removeItem('userRole');
+        }
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  }, [clerkLoaded, isSignedIn, clerkUser]);
 
   const verifyVendorSession = async () => {
     const token = localStorage.getItem('vendorToken');
@@ -221,7 +199,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Listen to Firebase auth state changes
+  // Listen to Firebase auth state changes (legacy sessions only — customer
+  // sign-in now goes through Clerk).
   useEffect(() => {
     const verifySession = async () => {
       const storedVendor = localStorage.getItem('vendorSession');
@@ -261,48 +240,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const login = async (email: string, password: string, role: 'customer' | 'business' | 'driver' | 'admin') => {
-    try {
-      let firebaseUser;
-      let isNewSignUp = false;
-
-      if (role === 'business') {
-        try {
-          const result = await signInWithEmail(email, password);
-          firebaseUser = result.user;
-        } catch (signInError: any) {
-          if (signInError?.code !== 'auth/invalid-credential') throw signInError;
-          const signupResult = await signUpWithEmail(email, password);
-          firebaseUser = signupResult.user;
-          isNewSignUp = true;
-        }
-      } else {
-        const result = await signInWithEmail(email, password);
-        firebaseUser = result.user;
-      }
-
-      const userData = createUserData(firebaseUser, role, email);
-      
-      if (role === 'customer') {
-        setUser(userData);
-      } else if (role === 'business') {
-        setBusiness(userData);
-      } else if (role === 'driver') {
-        setDriver(userData);
-      } else if (role === 'admin') {
-        setAdmin(userData);
-      }
-      
-      localStorage.setItem('user', JSON.stringify(userData));
-      localStorage.setItem('userRole', role);
-      if (isNewSignUp) setNewUser(true);
-    } catch (error) {
-      console.error('Login error:', error);
-      if (role === 'business') await signOutUser();
-      throw error;
-    }
-  };
-
   const loginVendor = async (businessName: string, email: string) => {
     const userData = await getApprovedBusiness(businessName, email);
     setBusiness(userData);
@@ -312,79 +249,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('vendorToken', userData.vendorToken || '');
   };
 
-  const signup = async (email: string, password: string, role: 'customer' | 'business' | 'driver' | 'admin') => {
-    try {
-      const result = await signUpWithEmail(email, password);
-      const userData = createUserData(result.user, role, email);
-      
-      if (role === 'customer') {
-        setUser(userData);
-      } else if (role === 'business') {
-        setBusiness(userData);
-      } else if (role === 'driver') {
-        setDriver(userData);
-      } else if (role === 'admin') {
-        setAdmin(userData);
-      }
-      
-      localStorage.setItem('user', JSON.stringify(userData));
-      localStorage.setItem('userRole', role);
-      if (result.isNewUser) setNewUser(true);
-    } catch (error) {
-      console.error('Signup error:', error);
-      throw error;
-    }
-  };
-
-  const loginWithGoogle = async (role: 'customer' | 'business' | 'driver' | 'admin') => {
-    try {
-      const result = await signInWithGoogle();
-      const userData = role === 'business'
-        ? await getApprovedBusiness(result.user.displayName || '', result.user.email || '')
-        : createUserData(result.user, role, result.user.email || '');
-      
-      if (role === 'customer') {
-        setUser(userData);
-      } else if (role === 'business') {
-        setBusiness(userData);
-      } else if (role === 'driver') {
-        setDriver(userData);
-      } else if (role === 'admin') {
-        setAdmin(userData);
-      }
-      
-      localStorage.setItem('user', JSON.stringify(userData));
-      localStorage.setItem('userRole', role);
-      if (result.isNewUser) setNewUser(true);
-    } catch (error) {
-      console.error('Google sign-in error:', error);
-      if (role === 'business') await signOutUser();
-      throw error;
-    }
-  };
-
   const logout = async () => {
     try {
+      await clerkSignOut();
       await signOutUser();
+    } catch (error) {
+      console.error('Logout error:', error);
+    } finally {
       setUser(null);
       setBusiness(null);
       setDriver(null);
       setAdmin(null);
-      setNewUser(false);
       localStorage.removeItem('user');
       localStorage.removeItem('userRole');
       localStorage.removeItem('vendorSession');
       localStorage.removeItem('vendorToken');
-    } catch (error) {
-      console.error('Logout error:', error);
-      throw error;
     }
   };
 
   const isAuthenticated = !!user || !!business || !!driver || !!admin;
 
   return (
-    <AuthContext.Provider value={{ user, business, driver, admin, isAuthenticated, isLoading, login, loginVendor, signup, loginWithGoogle, logout, verifyVendorSession, isNewUser: newUser, clearNewUser }}>
+    <AuthContext.Provider value={{ user, business, driver, admin, isAuthenticated, isLoading: isLoading || !clerkLoaded, loginVendor, logout, verifyVendorSession }}>
       {children}
     </AuthContext.Provider>
   );

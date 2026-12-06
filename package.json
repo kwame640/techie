@@ -13,6 +13,7 @@
     "test:payments": "node tests/paystack-payment-flow.js"
   },
   "dependencies": {
+    "@clerk/react": "^6.20.1",
     "clsx": "^2.0.0",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
