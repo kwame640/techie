@@ -139,6 +139,43 @@ export const ProductSearch = () => {
     );
   }, [businesses, q]);
 
+  const recommendations = useMemo(() => {
+    if (!q) return [];
+
+    const queryWords = q
+      .split(/\s+/)
+      .filter((word) => word.length >= 3);
+    const matchedCategories = new Set(
+      matchingProducts.map((p) => (p.category || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const matchedIds = new Set(matchingProducts.map((p) => p.id));
+
+    return allCompact
+      .filter((p) => !matchedIds.has(p.id))
+      .map((p) => {
+        const name = p.name.toLowerCase();
+        const category = (p.category || '').toLowerCase();
+        let score = 0;
+
+        if (matchedCategories.has(category)) score += 6;
+        if (category.includes(q)) score += 5;
+        if (name.includes(q)) score += 4;
+
+        queryWords.forEach((word) => {
+          if (name.includes(word)) score += 2;
+          if (category.includes(word)) score += 2;
+        });
+
+        score += p.isBestSeller ? 2 : 0;
+        score += (p.rating ?? 0) / 10;
+        return { product: p, score };
+      })
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 18)
+      .map(({ product }) => product);
+  }, [allCompact, matchingProducts, q]);
+
   const clearSearch = () => {
     setSearchParams({});
   };
@@ -298,6 +335,25 @@ export const ProductSearch = () => {
               Clear Search
             </button>
           </div>
+        )}
+
+        {q && recommendations.length > 0 && (
+          <section className="mt-10 sm:mt-12">
+            <div className="flex items-center gap-2 mb-4 sm:mb-5">
+              <div className="w-1 h-5 bg-primary rounded-full"></div>
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-text">Recommended For You</h2>
+                <p className="text-xs sm:text-sm text-text-light mt-0.5">
+                  Similar products based on “{query.trim()}”
+                </p>
+              </div>
+            </div>
+            <div className={PRODUCT_GRID}>
+              {recommendations.map((p) => (
+                <CompactProductCard key={`recommend-${p.id}`} product={p} />
+              ))}
+            </div>
+          </section>
         )}
       </div>
     </div>

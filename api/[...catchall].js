@@ -4,7 +4,6 @@
 //
 // This file lives at <repo-root>/api/[...catchall].js, which Vercel auto-discovers and
 // deploys as a Node.js serverless function with catch-all routing for /api/** paths.
-// We then add a corresponding vercel.json rewrite so /api/* always hits this handler.
 
 import { app } from '../server/index.js';
 

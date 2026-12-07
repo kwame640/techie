@@ -2,10 +2,10 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   Search, Truck, Store, X as XIcon,
-  ArrowRight, Home, Grid3x3,
+  Home, Grid3x3,
   ShoppingCart, Package, ShoppingBag, Menu,
   CreditCard, Facebook, Instagram, Twitter, Linkedin, Globe,
-  User, Phone,
+  LogOut, User, Phone,
 } from 'lucide-react';
 import { sampleBusinesses, businessCategories, sampleProducts } from '../../data/marketplaceData';
 import { products as shopProducts } from '../../data/products';
@@ -13,6 +13,7 @@ import logoImage from '../../images/nkay.png';
 import { CompactProductCard, type CompactProduct } from '../../components/CompactProductCard';
 import { safeFetchJson } from '../../lib/fetch';
 import { useShop } from '../../context/ShopContext';
+import { useAuth } from '../../context/AuthContext';
 
 const sidebarNav = [
   { name: 'Home', href: '/', icon: Home, active: true },
@@ -76,24 +77,20 @@ const HOMEPAGE_CATEGORY_RAILS = [
   'Computer & Technology',
 ] as const;
 
-function shuffle<T>(arr: T[], seed = 1): T[] {
-  const a = arr.slice();
-  let s = seed;
-  for (let i = a.length - 1; i > 0; i--) {
-    s = (s * 9301 + 49297) % 233280;
-    const j = Math.floor((s / 233280) * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
 export const MarketplaceHome = () => {
   const navigate = useNavigate();
   const { cartCount } = useShop();
+  const { user, logout } = useAuth();
+  const accountLabel = user?.name.trim().split(/\s+/)[0] || 'Sign In';
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [apiBusinesses, setApiBusinesses] = useState<any[]>([]);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [headerSearch, setHeaderSearch] = useState('');
+
+  const handleLogout = async () => {
+    await logout();
+    setMobileNavOpen(false);
+  };
 
   useEffect(() => {
     const fetchBusinesses = async () => {
@@ -198,25 +195,6 @@ export const MarketplaceHome = () => {
     });
   }, [marketplaceCompact, shopCompact]);
 
-  const popularNearYou = useMemo(() => shuffle(allCompact, 7).slice(0, 24), [allCompact]);
-  const latestListings = useMemo(() => {
-    return allCompact
-      .filter((p) => p.isNew || p.price < 200)
-      .slice(0, 18);
-  }, [allCompact]);
-  const recommendedForYou = useMemo(
-    () => allCompact.filter((p) => p.isBestSeller || (p.rating ?? 0) >= 4.7).slice(0, 18),
-    [allCompact]
-  );
-  const recentlyAdded = useMemo(
-    () => shuffle(allCompact.slice().reverse(), 13).slice(0, 12),
-    [allCompact]
-  );
-  const deals = useMemo(
-    () => allCompact.filter((p) => p.originalPrice != null || p.discountPercent != null).slice(0, 18),
-    [allCompact]
-  );
-
   const categoryRails = useMemo(
     () =>
       HOMEPAGE_CATEGORY_RAILS.map((category) => ({
@@ -230,16 +208,12 @@ export const MarketplaceHome = () => {
     title,
     subtitle,
     accent = 'Featured',
-    viewHref = '/search',
-    viewLabel = 'View All',
   }: {
     title: string;
     subtitle?: string;
     accent?: string;
-    viewHref?: string;
-    viewLabel?: string;
   }) => (
-    <div className="flex flex-wrap items-end justify-between gap-3 mb-4 sm:mb-5">
+    <div className="mb-4 sm:mb-5">
       <div className="min-w-0">
         <div className="flex items-center gap-2 mb-1.5">
           <div className="w-1 h-5 bg-primary rounded-full"></div>
@@ -252,13 +226,6 @@ export const MarketplaceHome = () => {
         </h2>
         {subtitle && <p className="text-xs sm:text-sm text-text-light mt-1">{subtitle}</p>}
       </div>
-      <Link
-        to={viewHref}
-        className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-primary hover:underline whitespace-nowrap flex-shrink-0 bg-accent-beige/50 hover:bg-accent-beige transition-colors px-3 sm:px-4 py-2 rounded-xl"
-      >
-        {viewLabel}
-        <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-      </Link>
     </div>
   );
 
@@ -358,13 +325,47 @@ export const MarketplaceHome = () => {
             </div>
 
             <div className="flex items-center gap-1.5 xl:gap-2">
-              <Link
-                to="/login"
-                className="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl hover:bg-accent-beige transition-colors"
-              >
-                <User className="w-5 h-5 text-text-light" />
-                <span className="text-[10px] font-semibold text-text-light leading-none">Sign In</span>
-              </Link>
+              {user ? (
+                <details className="group relative">
+                  <summary
+                    aria-label={`Account for ${accountLabel}`}
+                    className="flex cursor-pointer list-none flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 transition-colors hover:bg-accent-beige [&::-webkit-details-marker]:hidden"
+                  >
+                    <User className="w-5 h-5 text-text-light" />
+                    <span className="max-w-40 truncate text-[10px] font-semibold text-text-light leading-none">
+                      {accountLabel}
+                    </span>
+                  </summary>
+                  <div className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-xl">
+                    <div className="border-b border-gray-100 px-4 py-3">
+                      <p className="text-xs text-text-light">Signed in as</p>
+                      <p className="mt-0.5 truncate text-sm font-semibold text-text">{accountLabel}</p>
+                    </div>
+                    <Link
+                      to="/customer/profile"
+                      className="block px-4 py-3 text-sm font-medium text-text-light transition hover:bg-accent-beige hover:text-primary"
+                    >
+                      My Profile
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="flex w-full items-center gap-2 border-t border-gray-100 px-4 py-3 text-left text-sm font-semibold text-red-600 transition hover:bg-red-50"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Log out
+                    </button>
+                  </div>
+                </details>
+              ) : (
+                <Link
+                  to="/login"
+                  className="flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 transition-colors hover:bg-accent-beige"
+                >
+                  <User className="w-5 h-5 text-text-light" />
+                  <span className="text-[10px] font-semibold text-text-light leading-none">Sign In</span>
+                </Link>
+              )}
               <Link
                 to="/customer/orders"
                 className="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl hover:bg-accent-beige transition-colors"
@@ -446,14 +447,40 @@ export const MarketplaceHome = () => {
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#927f74] mb-3 px-2">Navigate</h3>
                 <nav className="space-y-1">
-                  <Link
-                    to="/login"
-                    onClick={() => setMobileNavOpen(false)}
-                    className="flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium text-text-light hover:bg-accent-beige hover:text-primary transition-all"
-                  >
-                    <User className="w-5 h-5 text-text-light" />
-                    Sign In
-                  </Link>
+                  {user ? (
+                    <details className="group rounded-xl">
+                      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-text-light transition-all hover:bg-accent-beige hover:text-primary [&::-webkit-details-marker]:hidden">
+                        <User className="w-5 h-5 text-text-light" />
+                        {accountLabel}
+                      </summary>
+                      <div className="ml-11 mr-2 mt-1 space-y-1 rounded-xl border border-gray-100 bg-white p-2 shadow-sm">
+                        <Link
+                          to="/customer/profile"
+                          onClick={() => setMobileNavOpen(false)}
+                          className="block rounded-lg px-3 py-2 text-sm font-medium text-text-light transition hover:bg-accent-beige hover:text-primary"
+                        >
+                          My Profile
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-600 transition hover:bg-red-50"
+                        >
+                          <LogOut className="h-4 w-4" />
+                          Log out
+                        </button>
+                      </div>
+                    </details>
+                  ) : (
+                    <Link
+                      to="/login"
+                      onClick={() => setMobileNavOpen(false)}
+                      className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-text-light transition-all hover:bg-accent-beige hover:text-primary"
+                    >
+                      <User className="w-5 h-5 text-text-light" />
+                      Sign In
+                    </Link>
+                  )}
                   {sidebarNav.map((item) => (
                     <Link
                       key={item.name}
@@ -536,8 +563,6 @@ export const MarketplaceHome = () => {
               accent="Category"
               title={rail.category}
               subtitle="Top picks in this category, styled after Jumia & AliExpress listings"
-              viewHref={`/search?q=${encodeURIComponent(rail.category)}`}
-              viewLabel="View All"
             />
             <div className={PRODUCT_GRID}>
               {rail.products.map((p) => (
@@ -546,78 +571,6 @@ export const MarketplaceHome = () => {
             </div>
           </section>
         ))}
-
-        {/* Today's Deals */}
-        {deals.length > 0 && (
-          <section className="mb-8 sm:mb-10">
-            <SectionHeader
-              accent="Deals"
-              title="Today's Deals"
-              subtitle="Special prices on top products from Ghana's best businesses"
-            />
-            <div className={PRODUCT_GRID}>
-              {deals.map((p) => (
-                <CompactProductCard key={`deal-${p.id}`} product={p} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Popular Near You */}
-        <section className="mb-8 sm:mb-10">
-          <SectionHeader
-            accent="Near You"
-            title="Popular Near You"
-            subtitle="What shoppers in Accra are loving right now"
-          />
-          <div className={PRODUCT_GRID}>
-            {popularNearYou.map((p) => (
-              <CompactProductCard key={`pop-${p.id}`} product={p} />
-            ))}
-          </div>
-        </section>
-
-        {/* Latest Listings */}
-        <section className="mb-8 sm:mb-10">
-          <SectionHeader
-            accent="Fresh"
-            title="Latest Listings"
-            subtitle="New arrivals added today from businesses across NKAY"
-          />
-          <div className={PRODUCT_GRID}>
-            {latestListings.map((p) => (
-              <CompactProductCard key={`latest-${p.id}`} product={p} />
-            ))}
-          </div>
-        </section>
-
-        {/* Recommended For You */}
-        <section className="mb-8 sm:mb-10">
-          <SectionHeader
-            accent="Picked For You"
-            title="Recommended For You"
-            subtitle="Based on top-rated items customers love on NKAY"
-          />
-          <div className={PRODUCT_GRID}>
-            {recommendedForYou.map((p) => (
-              <CompactProductCard key={`rec-${p.id}`} product={p} />
-            ))}
-          </div>
-        </section>
-
-        {/* Recently Added */}
-        <section className="mb-8 sm:mb-10">
-          <SectionHeader
-            accent="Brand New"
-            title="Recently Added"
-            subtitle="Freshly added to NKAY — be the first to shop these"
-          />
-          <div className={PRODUCT_GRID}>
-            {recentlyAdded.map((p) => (
-              <CompactProductCard key={`recent-${p.id}`} product={p} />
-            ))}
-          </div>
-        </section>
 
       </main>
 
@@ -631,7 +584,7 @@ export const MarketplaceHome = () => {
                 <span className="text-2xl font-bold text-white">NKAY</span>
               </Link>
               <p className="text-sm text-gray-400 leading-relaxed mb-5 sm:mb-6">
-                Ghana's premium marketplace connecting customers with the best local businesses. Shop • Sell • Grow.
+                <strong>Ghana&apos;s online marketplace for everything.</strong> Discover amazing products, shop your favourites, and enjoy a seamless online shopping experience.
               </p>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-full bg-gray-800 flex items-center justify-center">

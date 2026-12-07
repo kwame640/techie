@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ShopProvider } from './context/ShopContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { clerkPublishableKey } from './lib/clerk';
+import { SentryTestPage } from './pages/SentryTestPage';
 
 // Customer Pages
 import { StorePage } from './pages/customer/StorePage';
@@ -194,6 +195,7 @@ function App() {
           {/* Customer Routes */}
           <Route path="/" element={<MarketplaceHome />} />
           <Route path="/search" element={<ProductSearch />} />
+          <Route path="/sentry-test" element={<SentryTestPage />} />
           <Route path="/launch" element={<LaunchCountdownPage />} />
            <Route
              path="/store/biz-4"
