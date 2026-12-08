@@ -43,10 +43,10 @@ async function run() {
   // Step 2: Register a new business
   console.log('2. Vendor registers a new business');
   const regData = {
-    businessName: 'Kofi Electronics',
+    businessName: 'Test Electronics',
     businessType: 'retail',
     businessCategory: 'electronics',
-    email: 'kofi@electronics.com',
+    email: 'test@electronics.com',
     phone: '0240000001',
     city: 'Kumasi',
     region: 'Ashanti',
@@ -72,11 +72,11 @@ async function run() {
     const allRegs = await request('/api/admin/registrations', {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
-    const kofi = (allRegs.body.registrations || []).find(r => r.businessName === 'Kofi Electronics');
-    if (kofi) {
-      console.log(`   Found Kofi Electronics with ID: ${kofi.id}, status: ${kofi.status}`);
+    const testVendor = (allRegs.body.registrations || []).find(r => r.businessName === 'Test Electronics');
+    if (testVendor) {
+      console.log(`   Found Test Electronics with ID: ${testVendor.id}, status: ${testVendor.status}`);
     } else {
-      console.log('   Kofi Electronics not found in registrations');
+      console.log('   Test Electronics not found in registrations');
     }
     return;
   }
@@ -93,7 +93,7 @@ async function run() {
   console.log('   Vendor login attempt (pending):', );
   const pendingLogin = await request('/api/vendor/login', {
     method: 'POST',
-    body: { businessName: 'Kofi Electronics', email: 'kofi@electronics.com' },
+    body: { businessName: 'Test Electronics', email: 'test@electronics.com' },
   });
   console.log(`   Login result: ${pendingLogin.status} - ${pendingLogin.body.error || 'success'}\n`);
 
@@ -110,7 +110,7 @@ async function run() {
   console.log('5. Vendor logs in (approved)');
   const vendorLogin = await request('/api/vendor/login', {
     method: 'POST',
-    body: { businessName: 'Kofi Electronics', email: 'kofi@electronics.com' },
+    body: { businessName: 'Test Electronics', email: 'test@electronics.com' },
   });
   console.log(`   Login: ${vendorLogin.status}, Token: ${vendorLogin.body.token ? 'YES' : 'NO'}`);
   const token = vendorLogin.body.token;

@@ -1,65 +1,11 @@
 {
-  "generatedAt": "2026-12-06T22:26:49.343Z",
+  "generatedAt": "2026-12-08T20:19:27.970Z",
   "currency": "GHS",
   "delivery": {
     "homePesewas": 3000,
     "pickupPesewas": 0
   },
   "businesses": {
-    "biz-1": {
-      "id": "biz-1",
-      "name": "Kofi Electronics",
-      "phone": "+233 24 123 4567",
-      "email": "kofi@electronics.com",
-      "city": "Accra",
-      "region": "Greater Accra",
-      "pickupLocation": "Shop 23, Osu Oxford Street"
-    },
-    "biz-2": {
-      "id": "biz-2",
-      "name": "Ama Fashion Hub",
-      "phone": "+233 20 234 5678",
-      "email": "ama@fashionhub.com",
-      "city": "Accra",
-      "region": "Greater Accra",
-      "pickupLocation": "Shop 5, Labadi Beach Road"
-    },
-    "biz-3": {
-      "id": "biz-3",
-      "name": "Fresh Groceries Market",
-      "phone": "+233 50 345 6789",
-      "email": "fresh@groceries.com",
-      "city": "Kumasi",
-      "region": "Ashanti",
-      "pickupLocation": "Market Square, Adum"
-    },
-    "biz-4": {
-      "id": "biz-4",
-      "name": "Tech Haven Ghana",
-      "phone": "+233 55 456 7890",
-      "email": "tech@haven.com",
-      "city": "Accra",
-      "region": "Greater Accra",
-      "pickupLocation": "Spintex Road, near Accra Mall"
-    },
-    "biz-5": {
-      "id": "biz-5",
-      "name": "Beauty Glow Spa",
-      "phone": "+233 24 567 8901",
-      "email": "beauty@glowspa.com",
-      "city": "Accra",
-      "region": "Greater Accra",
-      "pickupLocation": "Airport Residential Area"
-    },
-    "biz-6": {
-      "id": "biz-6",
-      "name": "Adom Home Essentials",
-      "phone": "+233 20 456 7890",
-      "email": "hello@adomhome.com",
-      "city": "Accra",
-      "region": "Greater Accra",
-      "pickupLocation": "Madina Market, Shop 14"
-    },
     "nkay-shop": {
       "id": "nkay-shop",
       "name": "NKAY Shop",
@@ -74,7 +20,7 @@
     {
       "id": "prod-1",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "Samsung Galaxy A54 5G",
       "description": "6.4-inch display, 128GB storage, 50MP camera, long-lasting battery",
       "category": "Phones & Accessories",
@@ -92,7 +38,7 @@
     {
       "id": "prod-2",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "HP 15.6\" Laptop Intel Core i5",
       "description": "8GB RAM, 512GB SSD, Windows 11, perfect for work and study",
       "category": "Computer & Technology",
@@ -110,7 +56,7 @@
     {
       "id": "prod-3",
       "businessId": "biz-2",
-      "businessName": "Ama Fashion Hub",
+      "businessName": "NKAY Shop",
       "name": "African Print Maxi Dress",
       "description": "Beautiful handcrafted African print dress, available in multiple sizes",
       "category": "Fashion",
@@ -175,7 +121,7 @@
     {
       "id": "prod-4",
       "businessId": "biz-2",
-      "businessName": "Ama Fashion Hub",
+      "businessName": "NKAY Shop",
       "name": "Men's Traditional Kente Shirt",
       "description": "Authentic Ghanaian Kente fabric, modern fit, perfect for occasions",
       "category": "Fashion",
@@ -215,7 +161,7 @@
     {
       "id": "prod-5",
       "businessId": "biz-3",
-      "businessName": "Fresh Groceries Market",
+      "businessName": "NKAY Shop",
       "name": "Fresh Plantains (1 bunch)",
       "description": "Ripe plantains, perfect for frying or boiling",
       "category": "Groceries",
@@ -233,7 +179,7 @@
     {
       "id": "prod-6",
       "businessId": "biz-3",
-      "businessName": "Fresh Groceries Market",
+      "businessName": "NKAY Shop",
       "name": "Organic Tomatoes (1kg)",
       "description": "Fresh organic tomatoes from local farms",
       "category": "Groceries",
@@ -251,25 +197,41 @@
     {
       "id": "prod-7",
       "businessId": "biz-4",
-      "businessName": "Tech Haven Ghana",
-      "name": "Wireless Bluetooth Earbuds",
-      "description": "Premium sound quality, noise cancellation, 24hr battery life",
+      "businessName": "NKAY Shop",
+      "name": "Soundcore by Anker P20i True Wireless Earbuds",
+      "description": "Soundcore by Anker P20i true wireless earbuds with up to 10 hours of playtime per charge and up to 30 hours with the charging case, according to the listing. Confirm package contents and exact specifications with the supplier before purchase.",
       "category": "Electronics",
-      "image": "/products/placeholder.svg",
+      "image": "/products/aliexpress/soundcore-p20i-earbuds.webp",
       "images": [
-        "/products/placeholder.svg"
+        "/products/aliexpress/soundcore-p20i-earbuds.webp",
+        "/products/aliexpress/soundcore-p20i-earbuds-2.webp",
+        "/products/aliexpress/soundcore-p20i-earbuds-3.webp",
+        "/products/aliexpress/soundcore-p20i-earbuds-4.webp",
+        "/products/aliexpress/soundcore-p20i-earbuds-5.webp",
+        "/products/aliexpress/soundcore-p20i-earbuds-6.webp"
       ],
-      "sku": "WB-EAR-001",
-      "pricePesewas": 28000,
-      "originalPricePesewas": 35000,
-      "variations": [],
-      "stock": 30,
-      "status": "active"
+      "sku": "AE-1005010033441204",
+      "pricePesewas": 24200,
+      "originalPricePesewas": 49388,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0,
+              "image": "/products/aliexpress/soundcore-p20i-earbuds.webp"
+            }
+          ]
+        }
+      ],
+      "stock": 0,
+      "status": "out_of_stock"
     },
     {
       "id": "prod-8",
       "businessId": "biz-5",
-      "businessName": "Beauty Glow Spa",
+      "businessName": "NKAY Shop",
       "name": "Vitamin C Serum",
       "description": "Brightening serum, reduces dark spots, 30ml",
       "category": "Beauty",
@@ -287,7 +249,7 @@
     {
       "id": "prod-9",
       "businessId": "biz-2",
-      "businessName": "Ama Fashion Hub",
+      "businessName": "NKAY Shop",
       "name": "Polka Dot Halter Neck Mini Dress",
       "description": "Flirty backless mini dress with a halter neckline and polka dot print. Stretchy, lightweight fabric with a fitted silhouette — ideal for parties and summer evenings.",
       "category": "Fashion",
@@ -347,7 +309,7 @@
     {
       "id": "prod-10",
       "businessId": "biz-2",
-      "businessName": "Ama Fashion Hub",
+      "businessName": "NKAY Shop",
       "name": "Loose Fit T-Shirt Midi Dress",
       "description": "Relaxed short-sleeve midi dress in soft cotton-blend jersey. Easy everyday wear that falls just over the knee, with a round neck and side pockets.",
       "category": "Fashion",
@@ -411,7 +373,7 @@
     {
       "id": "prod-11",
       "businessId": "biz-2",
-      "businessName": "Ama Fashion Hub",
+      "businessName": "NKAY Shop",
       "name": "Halter Lace-Up Bodycon Mini Dress",
       "description": "Elegant sleeveless bodycon dress with a lace-up back and halter neck. Smooth stretch fabric that holds its shape — a party and date-night favourite.",
       "category": "Fashion",
@@ -471,7 +433,7 @@
     {
       "id": "prod-12",
       "businessId": "biz-2",
-      "businessName": "Ama Fashion Hub",
+      "businessName": "NKAY Shop",
       "name": "Chiffon Pleated A-Line Midi Dress",
       "description": "Flowy A-line midi dress in lightweight chiffon with an elastic waist and soft pleats. Breathable and easy to dress up or down.",
       "category": "Fashion",
@@ -531,7 +493,7 @@
     {
       "id": "prod-13",
       "businessId": "biz-2",
-      "businessName": "Ama Fashion Hub",
+      "businessName": "NKAY Shop",
       "name": "Vintage V-Neck Midi Dress",
       "description": "Retro-inspired midi dress with a V-neck, fitted bodice and full skirt. Fully lined and wrinkle-resistant — suited to office days and events.",
       "category": "Fashion",
@@ -587,7 +549,7 @@
     {
       "id": "prod-14",
       "businessId": "biz-2",
-      "businessName": "Ama Fashion Hub",
+      "businessName": "NKAY Shop",
       "name": "Rhinestone Crystal Evening Clutch",
       "description": "Compact evening bag covered in sparkling rhinestones, with a detachable chain strap and secure clasp. Pairs with dresses for weddings and parties.",
       "category": "Fashion",
@@ -626,7 +588,7 @@
     {
       "id": "prod-15",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "Baseus Bass EP10 ANC Wireless Earbuds",
       "description": "True wireless earbuds with -43dB active noise cancelling, Bluetooth 6.0 and up to 40 hours of playtime with the charging case. Fast USB-C charging.",
       "category": "Phones & Accessories",
@@ -661,7 +623,7 @@
     {
       "id": "prod-16",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "Lenovo XT80 Sports Wireless Earbuds",
       "description": "Ear-hook sports earbuds with Bluetooth 5.4, LED power display and sweat-resistant build. Secure fit for workouts and long calls.",
       "category": "Phones & Accessories",
@@ -696,7 +658,7 @@
     {
       "id": "prod-17",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "240W 5-in-1 GaN Fast Charger",
       "description": "Desktop GaN charging station with 2 USB-A and 3 USB-C ports, supporting up to 240W PD fast charging for phones, tablets and laptops. LED power indicator.",
       "category": "Phones & Accessories",
@@ -735,7 +697,7 @@
     {
       "id": "prod-18",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "Silicone Dashboard Car Phone Mount",
       "description": "Anti-slip silicone phone holder for car dashboards with 360° rotation and a stable adhesive base. Fits most phones up to 6.7 inches.",
       "category": "Phones & Accessories",
@@ -770,7 +732,7 @@
     {
       "id": "prod-19",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "Lychee Grain Shockproof iPhone Case",
       "description": "Soft-touch lychee-grain silicone case with raised camera and screen edges for shock protection. Slim fit with a comfortable grip.",
       "category": "Phones & Accessories",
@@ -838,7 +800,7 @@
     {
       "id": "prod-20",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "20000mAh Magnetic Wireless Power Bank",
       "description": "High-capacity power bank with 22.5W PD wired charging and magnetic wireless charging for compatible phones. Charges a phone several times over.",
       "category": "Phones & Accessories",
@@ -873,7 +835,7 @@
     {
       "id": "prod-21",
       "businessId": "biz-6",
-      "businessName": "Adom Home Essentials",
+      "businessName": "NKAY Shop",
       "name": "12-Piece Silicone Cooking Utensil Set",
       "description": "Heat-resistant silicone utensil set with a matching holder. Includes spatula, ladle, slotted turner, tongs and spoons — safe for non-stick cookware.",
       "category": "Home & Kitchen",
@@ -912,7 +874,7 @@
     {
       "id": "prod-22",
       "businessId": "biz-6",
-      "businessName": "Adom Home Essentials",
+      "businessName": "NKAY Shop",
       "name": "5-Piece Wooden Kitchen Utensil Set",
       "description": "Natural teak cooking spoons and spatulas with a smooth, non-scratch finish. Gentle on non-stick pans and comfortable to hold.",
       "category": "Home & Kitchen",
@@ -943,7 +905,7 @@
     {
       "id": "prod-23",
       "businessId": "biz-6",
-      "businessName": "Adom Home Essentials",
+      "businessName": "NKAY Shop",
       "name": "9-Piece Stainless Steel Kitchen Utensil Set",
       "description": "Durable stainless steel cooking tools including turner, slotted spoon, ladle and whisk. Dishwasher safe with hanging loops.",
       "category": "Home & Kitchen",
@@ -974,7 +936,7 @@
     {
       "id": "prod-24",
       "businessId": "biz-6",
-      "businessName": "Adom Home Essentials",
+      "businessName": "NKAY Shop",
       "name": "Japanese Damascus Chef Knife Set",
       "description": "Professional kitchen knife set with Damascus steel blades, including chef, cleaver, santoku, boning and utility knives. Sharp, balanced and rust resistant.",
       "category": "Home & Kitchen",
@@ -1009,7 +971,7 @@
     {
       "id": "prod-25",
       "businessId": "biz-6",
-      "businessName": "Adom Home Essentials",
+      "businessName": "NKAY Shop",
       "name": "Ceramic Knife Set with Peeler",
       "description": "Zirconia ceramic knives in paring, utility, slicing and chef sizes, plus a peeler. Lightweight blades that resist rust and keep fruit and vegetables fresh.",
       "category": "Home & Kitchen",
@@ -1048,7 +1010,7 @@
     {
       "id": "prod-26",
       "businessId": "biz-6",
-      "businessName": "Adom Home Essentials",
+      "businessName": "NKAY Shop",
       "name": "2-Tier Detachable Dish Drying Rack",
       "description": "Countertop dish rack with two detachable tiers, utensil holder and draining tray. Carbon steel frame keeps plates, bowls and cups organised.",
       "category": "Home & Kitchen",
@@ -1083,7 +1045,7 @@
     {
       "id": "prod-27",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
+      "businessName": "NKAY Shop",
       "name": "Sony WH-1000XM5 Style Wireless Headphones",
       "description": "Over-ear wireless headphones with active noise cancelling, plush ear cushions and up to 30 hours of battery life. Great for calls, music and travel.",
       "category": "Electronics",
@@ -1101,61 +1063,131 @@
     {
       "id": "prod-28",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
-      "name": "55-inch 4K Smart Android TV",
-      "description": "55-inch UHD smart TV with Android TV, HDR10, built-in Wi-Fi and streaming apps. Wall-mountable design for living rooms and bedrooms.",
-      "category": "Electronics",
-      "image": "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=600&h=600&fit=crop",
+      "businessName": "NKAY Shop",
+      "name": "Soundcore by Anker Q20i Hybrid Active Noise Cancelling Headphones, Wireless Over-Ear Bluetooth, 40H ANC Playtime, Hi-Res Audio",
+      "description": "Soundcore by Anker Q20i over-ear Bluetooth headphones with hybrid active noise cancelling, up to 40 hours of ANC playtime, and Hi-Res Audio, according to the listing.",
+      "category": "Phones & Accessories",
+      "image": "/products/aliexpress/soundcore-q20i-headphones.webp",
       "images": [
-        "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=600&h=600&fit=crop"
+        "/products/aliexpress/soundcore-q20i-headphones.webp",
+        "/products/aliexpress/soundcore-q20i-headphones-2.webp",
+        "/products/aliexpress/soundcore-q20i-headphones-3.webp",
+        "/products/aliexpress/soundcore-q20i-headphones-4.webp",
+        "/products/aliexpress/soundcore-q20i-headphones-5.webp",
+        "/products/aliexpress/soundcore-q20i-headphones-6.webp"
       ],
-      "sku": "AE-EL-001",
-      "pricePesewas": 390000,
-      "originalPricePesewas": 480000,
-      "variations": [],
-      "stock": 7,
+      "sku": "AE-1005010536089199",
+      "pricePesewas": 50700,
+      "originalPricePesewas": 101400,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0,
+              "image": "/products/aliexpress/soundcore-q20i-headphones.webp"
+            }
+          ]
+        }
+      ],
+      "stock": 25,
       "status": "active"
     },
     {
       "id": "prod-29",
-      "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
-      "name": "20W Bluetooth Portable Speaker",
-      "description": "Compact waterproof Bluetooth speaker with 20W stereo sound, 12-hour playtime and USB-C charging. Perfect for outdoor gatherings.",
+      "businessId": "nkay-shop",
+      "businessName": "NKAY Shop",
+      "name": "2026 JBL LIVE 780NC Wireless Bluetooth Headphones",
+      "description": "Over-ear wireless Bluetooth headphones listed as JBL LIVE 780NC. Confirm exact features and package contents with the supplier before purchase.",
       "category": "Electronics",
-      "image": "https://images.unsplash.com/photo-1589492477829-5e65395b66cc?w=600&h=600&fit=crop",
+      "image": "https://ae-pic-a1.aliexpress-media.com/kf/Scd1ce6e5fd1340d5987f21197100cd3dI.jpg",
       "images": [
-        "https://images.unsplash.com/photo-1589492477829-5e65395b66cc?w=600&h=600&fit=crop"
+        "https://ae-pic-a1.aliexpress-media.com/kf/Scd1ce6e5fd1340d5987f21197100cd3dI.jpg",
+        "https://ae-pic-a1.aliexpress-media.com/kf/Sde5466e47c004d43a38932d9101ea1e5V.jpg",
+        "https://ae-pic-a1.aliexpress-media.com/kf/S3e6936dad31846d79cdeeca6142945b2A.jpg",
+        "https://ae-pic-a1.aliexpress-media.com/kf/S1c8906e9833c4f02a878e47de3d3c65d0.jpg",
+        "https://ae-pic-a1.aliexpress-media.com/kf/S9af066a7d1904c72817bb2ba5dd7d4d4E.jpg",
+        "https://ae-pic-a1.aliexpress-media.com/kf/Sf18f94ad7dbd44b782788a5ce0972fcdH.jpg",
+        "/products/aliexpress/jbl-live-780nc-white.webp",
+        "/products/aliexpress/jbl-live-780nc-blue.webp"
       ],
-      "sku": "JM-EL-002",
-      "pricePesewas": 52000,
-      "originalPricePesewas": 65000,
-      "variations": [],
-      "stock": 26,
-      "status": "active"
+      "sku": "",
+      "pricePesewas": 59129,
+      "originalPricePesewas": null,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "White",
+              "priceDeltaPesewas": 0,
+              "image": "/products/aliexpress/jbl-live-780nc-white.webp"
+            },
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 0,
+              "image": "https://ae-pic-a1.aliexpress-media.com/kf/Scd1ce6e5fd1340d5987f21197100cd3dI.jpg"
+            },
+            {
+              "label": "Champagne Gold",
+              "priceDeltaPesewas": 0,
+              "image": "https://ae-pic-a1.aliexpress-media.com/kf/Sf18f94ad7dbd44b782788a5ce0972fcdH.jpg"
+            },
+            {
+              "label": "Blue",
+              "priceDeltaPesewas": 0,
+              "image": "/products/aliexpress/jbl-live-780nc-blue.webp"
+            }
+          ]
+        }
+      ],
+      "stock": 0,
+      "status": "out_of_stock"
     },
     {
       "id": "prod-30",
       "businessId": "biz-1",
-      "businessName": "Kofi Electronics",
-      "name": "10W Magnetic Wireless Charging Pad",
-      "description": "Slim wireless charging pad with magnetic alignment for compatible phones and earbuds. Fast 10W charging with anti-slip surface.",
+      "businessName": "NKAY Shop",
+      "name": "10W / 7.5W / 5W Qi Fast Wireless Charger Stand with 2 Coils, Case-Friendly Design, Anti-Slip Rubber, USB-C Input",
+      "description": "Qi wireless charging stand with dual coils for portrait or landscape charging. Supports 10W, 7.5W, or 5W output, case-friendly charging, anti-slip rubber, and USB-C input, according to the listing.",
       "category": "Electronics",
-      "image": "https://images.unsplash.com/photo-1586816879360-004f5b0c51e5?w=600&h=600&fit=crop",
+      "image": "/products/aliexpress/qi-wireless-charger-stand.webp",
       "images": [
-        "https://images.unsplash.com/photo-1586816879360-004f5b0c51e5?w=600&h=600&fit=crop"
+        "/products/aliexpress/qi-wireless-charger-stand.webp",
+        "/products/aliexpress/qi-wireless-charger-stand-2.webp",
+        "/products/aliexpress/qi-wireless-charger-stand-3.webp",
+        "/products/aliexpress/qi-wireless-charger-stand-4.webp",
+        "/products/aliexpress/qi-wireless-charger-stand-5.webp",
+        "/products/aliexpress/qi-wireless-charger-stand-6.webp"
       ],
-      "sku": "AE-EL-002",
-      "pricePesewas": 16000,
-      "originalPricePesewas": 22000,
-      "variations": [],
-      "stock": 40,
-      "status": "active"
+      "sku": "AE-1005011775256244",
+      "pricePesewas": 38540,
+      "originalPricePesewas": null,
+      "variations": [
+        {
+          "name": "Colour",
+          "options": [
+            {
+              "label": "Silver",
+              "priceDeltaPesewas": 0,
+              "image": "/products/aliexpress/qi-wireless-charger-stand-4.webp"
+            },
+            {
+              "label": "Black",
+              "priceDeltaPesewas": 566,
+              "image": "/products/aliexpress/qi-wireless-charger-stand.webp"
+            }
+          ]
+        }
+      ],
+      "stock": 0,
+      "status": "out_of_stock"
     },
     {
       "id": "prod-31",
       "businessId": "biz-4",
-      "businessName": "Tech Haven Ghana",
+      "businessName": "NKAY Shop",
       "name": "Lenovo IdeaPad 3 15 Laptop",
       "description": "15.6-inch laptop with Intel Core i5, 8GB RAM and 512GB SSD. Lightweight design for work, study and everyday browsing.",
       "category": "Computer & Technology",
@@ -1173,7 +1205,7 @@
     {
       "id": "prod-32",
       "businessId": "biz-4",
-      "businessName": "Tech Haven Ghana",
+      "businessName": "NKAY Shop",
       "name": "Dell 24-inch Full HD Monitor",
       "description": "24-inch IPS monitor with Full HD resolution, slim bezels and tilt stand. Great for office work, study and home setups.",
       "category": "Computer & Technology",
@@ -1191,7 +1223,7 @@
     {
       "id": "prod-33",
       "businessId": "biz-4",
-      "businessName": "Tech Haven Ghana",
+      "businessName": "NKAY Shop",
       "name": "TP-Link Archer WiFi 6 Router",
       "description": "Dual-band WiFi 6 router with gigabit ports, OFDMA and improved coverage for homes and small offices. Easy setup via app.",
       "category": "Computer & Technology",
@@ -1209,7 +1241,7 @@
     {
       "id": "prod-34",
       "businessId": "biz-4",
-      "businessName": "Tech Haven Ghana",
+      "businessName": "NKAY Shop",
       "name": "Logitech MK270 Wireless Keyboard & Mouse Combo",
       "description": "Compact wireless keyboard and mouse combo with 2.4GHz USB receiver. Comfortable layout, quiet keys and long battery life.",
       "category": "Computer & Technology",

@@ -79,6 +79,11 @@ export type PaymentMethod = {
   accountName: string;
 };
 
+export interface ProductSpec {
+  label: string;
+  value: string;
+}
+
 export interface Product {
   id: string;
   businessId: string;
@@ -93,6 +98,7 @@ export interface Product {
   variations?: ProductVariation[];
   weight?: number;
   deliveryInfo?: string;
+  specs?: ProductSpec[];
   status: 'active' | 'draft' | 'out_of_stock' | 'pending_approval';
   rating: number;
   reviewCount: number;
@@ -105,6 +111,7 @@ export interface ProductVariationOption {
   label: string;
   /** Added to the product's selling price when this option is chosen (GHS). */
   priceDelta?: number;
+  image?: string;
 }
 
 export interface ProductVariation {

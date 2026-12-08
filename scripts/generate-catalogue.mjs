@@ -68,7 +68,11 @@ function toCatalogProduct(product, businessId, stock) {
         options: (variation.options || []).map((option) =>
           typeof option === 'string'
             ? { label: option, priceDeltaPesewas: 0 }
-            : { label: option.label, priceDeltaPesewas: money(option.priceDelta || 0) }
+                : {
+                    label: option.label,
+                    priceDeltaPesewas: money(option.priceDelta || 0),
+                    ...(option.image ? { image: option.image } : {}),
+                  }
         ),
       }))
     : [];

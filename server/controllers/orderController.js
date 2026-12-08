@@ -154,6 +154,7 @@ function variantPricing(product, variant) {
   if (!variant) return { deltaPesewas: 0, label: null };
   const groups = Array.isArray(product.variations) ? product.variations : [];
   let deltaPesewas = 0;
+  let image;
   const parts = [];
 
   for (const [group, optionLabel] of Object.entries(variant)) {
@@ -170,10 +171,11 @@ function variantPricing(product, variant) {
       );
     }
     deltaPesewas += typeof option === 'object' && option ? Number(option.priceDeltaPesewas) || 0 : 0;
+    if (typeof option === 'object' && typeof option.image === 'string') image = option.image;
     parts.push(`${group}: ${optionLabel}`);
   }
 
-  return { deltaPesewas, label: parts.length ? parts.join(' · ') : null };
+  return { deltaPesewas, label: parts.length ? parts.join(' · ') : null, image };
 }
 
 function buildQuote(items, deliveryMethod) {
@@ -217,7 +219,7 @@ function buildQuote(items, deliveryMethod) {
     lines.push({
       productId: product.id,
       name: product.name,
-      image: product.image,
+      image: variantInfo.image || product.image,
       businessId: product.businessId,
       businessName: product.businessName,
       businessPhone: business?.phone || '',

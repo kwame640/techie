@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Heart, Star, MapPin, Store } from 'lucide-react';
+import { Heart, Star, Store } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { formatGhc, calculateDiscount } from '../lib/utils';
 
@@ -67,8 +67,6 @@ export const CompactProductCard: React.FC<CompactProductCardProps> = ({ product,
   };
 
   const productHref = `/product/${product.id}`;
-  const storeHref = product.businessId ? `/store/${product.businessId}` : null;
-
   return (
     <div
       className="group block bg-white rounded-xl border border-gray-100 shadow-card hover:shadow-card-hover hover:border-accent-tan/60 transition-all duration-300 overflow-hidden h-full flex flex-col"
@@ -96,16 +94,15 @@ export const CompactProductCard: React.FC<CompactProductCardProps> = ({ product,
         </Link>
 
         <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 flex flex-col gap-1">
-          {onSale && (
-            <span className="bg-red-500 text-white text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg shadow-sm">
-              -{discountPct}%
-            </span>
-          )}
-          {product.isNew && !onSale && (
+          {product.isNew ? (
             <span className="bg-primary text-white text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg shadow-sm">
               New
             </span>
-          )}
+          ) : onSale ? (
+            <span className="bg-red-500 text-white text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg shadow-sm">
+              -{discountPct}%
+            </span>
+          ) : null}
           {product.isBestSeller && !product.isNew && !onSale && (
             <span className="bg-yellow-500 text-white text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg shadow-sm">
               Hot
@@ -141,33 +138,6 @@ export const CompactProductCard: React.FC<CompactProductCardProps> = ({ product,
         >
           {product.name}
         </Link>
-
-        {(product.storeName || product.location) && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-[11px] text-text-light/80">
-            {product.storeName &&
-              (storeHref ? (
-                <Link
-                  to={storeHref}
-                  className="inline-flex items-center gap-1 min-w-0 max-w-full rounded transition-colors hover:text-primary"
-                >
-                  <Store className="w-3 h-3 flex-shrink-0 text-primary/60" />
-                  <span className="line-clamp-1 truncate">{product.storeName}</span>
-                  {product.verified && <BadgeCheck className="w-3 h-3 flex-shrink-0 text-green-500" />}
-                </Link>
-              ) : (
-                <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
-                  <Store className="w-3 h-3 flex-shrink-0 text-primary/60" />
-                  <span className="line-clamp-1 truncate">{product.storeName}</span>
-                </span>
-              ))}
-            {product.location && (
-              <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
-                <MapPin className="w-3 h-3 flex-shrink-0 text-primary/60" />
-                <span className="line-clamp-1 truncate">{product.location}</span>
-              </span>
-            )}
-          </div>
-        )}
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-1">
           <div className="flex flex-col min-w-0">

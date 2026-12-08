@@ -15,6 +15,7 @@ export interface Product {
   inStock: boolean;
   isNew?: boolean;
   isBestSeller?: boolean;
+  specs?: { label: string; value: string }[];
 }
 
 export interface CartItem {

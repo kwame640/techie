@@ -41,7 +41,6 @@ const footerLinks = {
   ],
   customerService: [
     { name: 'Help Center', href: '#' },
-    { name: 'Register Your Business', href: '/business/register' },
     { name: 'Shipping Info', href: '#' },
     { name: 'Returns', href: '#' },
     { name: 'Track Order', href: '/login' },
@@ -250,6 +249,20 @@ export const MarketplaceHome = () => {
     </form>
   );
 
+  const LogoSnow = () => (
+    <div aria-hidden className="pointer-events-none absolute inset-x-[-8px] bottom-[-3px] h-5">
+      <div className="absolute left-[0%] bottom-0 h-3 w-[42%] rounded-[100%] bg-[#dbeafe]" />
+      <div className="absolute left-[26%] bottom-0 h-3.5 w-[48%] rounded-[100%] bg-[#bfdbfe]/80" />
+      <div className="absolute right-[2%] bottom-0 h-2.5 w-[32%] rounded-[100%] bg-[#e0f2fe]" />
+      <div className="absolute left-[10%] bottom-2.5 h-1 w-1 rounded-full bg-[#93c5fd]" />
+      <div className="absolute left-[34%] bottom-3 h-[3px] w-[3px] rounded-full bg-[#60a5fa] opacity-80" />
+      <div className="absolute left-[55%] bottom-2 w-1 h-1 rounded-full bg-[#93c5fd]" />
+      <div className="absolute left-[74%] bottom-3.5 h-[3px] w-[3px] rounded-full bg-[#bfdbfe] border border-[#93c5fd]/60" />
+      <div className="absolute right-[12%] bottom-2.5 h-1 w-1 rounded-full bg-[#93c5fd]" />
+      <div className="absolute right-[30%] bottom-1.5 h-[3px] w-[3px] rounded-full bg-[#60a5fa] opacity-70" />
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-background text-text font-sans">
       {/* Utility strip */}
@@ -277,12 +290,13 @@ export const MarketplaceHome = () => {
         <header className="bg-white">
           {/* Mobile header */}
           <div className="lg:hidden flex items-center justify-between gap-3 px-4 pt-3 pb-1">
-            <Link to="/" className="flex items-center gap-2 min-w-0">
+            <Link to="/" className="flex items-center gap-2 min-w-0 relative">
               <img src={logoImage} alt="NKAY" className="h-9 w-auto flex-shrink-0" />
               <div className="flex items-center min-w-0">
                 <span className="text-xl font-bold text-primary">NKAY</span>
                 <span className="text-[10px] text-text-light ml-1.5 whitespace-nowrap tracking-wide">KOFORIDUA</span>
               </div>
+              <LogoSnow />
             </Link>
             <div className="flex items-center gap-1">
               <Link
@@ -312,12 +326,13 @@ export const MarketplaceHome = () => {
 
           {/* Desktop header */}
           <div className="hidden lg:flex max-w-7xl mx-auto px-6 lg:px-8 h-20 items-center justify-between gap-5">
-            <Link to="/" className="flex items-center gap-3 flex-shrink-0">
+            <Link to="/" className="flex items-center gap-3 flex-shrink-0 relative">
               <img src={logoImage} alt="NKAY" className="h-10 w-auto" />
               <div className="flex items-center">
                 <span className="text-2xl font-bold text-primary">NKAY</span>
                 <span className="text-xs text-text-light ml-2 hidden xl:inline whitespace-nowrap tracking-wide">KOFORIDUA</span>
               </div>
+              <LogoSnow />
             </Link>
 
             <div className="flex-1 max-w-2xl">
@@ -538,17 +553,6 @@ export const MarketplaceHome = () => {
                 </div>
               </div>
 
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#927f74] mb-3 px-2">Help</h3>
-                <Link
-                  to="/business/register"
-                  onClick={() => setMobileNavOpen(false)}
-                  className="flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium bg-primary/5 text-primary hover:bg-primary/10 transition-colors border border-primary/10"
-                >
-                  <Store className="w-5 h-5" />
-                  Register Your Business
-                </Link>
-              </div>
             </div>
           </aside>
         </div>
@@ -631,7 +635,7 @@ export const MarketplaceHome = () => {
             </div>
           </div>
 
-          <div className="border-t border-gray-800 mt-8 sm:mt-10 sm:mt-12 pt-6 sm:pt-8 flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6">
+          <div className="border-t border-gray-800 mt-8 sm:mt-12 pt-6 sm:pt-8 flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6">
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 w-full md:w-auto">
               <div className="flex items-center gap-2 text-gray-400 text-sm">
                 <CreditCard className="w-4 h-4 flex-shrink-0" />
